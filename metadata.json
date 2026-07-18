@@ -1,0 +1,6 @@
+{
+  "name": "OmniLingua",
+  "description": "AI-driven All-Modal Language Learning Engine with Conversational User Interface (CUI) and dynamic fallback provider routing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
