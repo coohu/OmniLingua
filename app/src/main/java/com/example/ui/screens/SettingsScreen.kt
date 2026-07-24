@@ -24,6 +24,12 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.localization.LocaleStrings
 import com.example.ui.viewmodel.MainViewModel
 import com.example.data.pref.LlmNodeConfig
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+
+
 @Composable
 fun SettingsScreen(viewModel: MainViewModel) {
     val prefs = viewModel.preferences
@@ -476,9 +482,11 @@ fun LlmNodeCard(
                                 focusedContainerColor = Color(0xFF0F172A),
                                 unfocusedContainerColor = Color(0xFF0F172A)
                             ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .menuAnchor()
+                            modifier = Modifier.fillMaxWidth()
+                                .menuAnchor(
+                                    type = MenuAnchorType.PrimaryNotEditable,
+                                    enabled = true
+                                )
                         )
                         ExposedDropdownMenu(
                             expanded = dropdownExpanded,
@@ -541,6 +549,7 @@ fun LlmNodeCard(
                                 )
                             }
                         },
+                        visualTransformation = ApiKeyMaskTransformation(),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White,
@@ -595,5 +604,37 @@ fun LlmNodeCard(
                 }
             }
         }
+    }
+}
+
+class ApiKeyMaskTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val pn = 12
+        val an = 4
+        val originalText = text.text
+        if (originalText.length <= pn+an) {
+            return TransformedText(text, OffsetMapping.Identity)
+        }
+        val prefix = originalText.take(pn)
+        val suffix = originalText.takeLast(an)
+        val mask = "**********"
+        val transformed = prefix + mask + suffix
+        val offsetMapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int {
+                return when {
+                    offset <= pn -> offset
+                    offset >= originalText.length - an -> offset - originalText.length + transformed.length
+                    else -> pn + mask.length
+                }
+            }
+            override fun transformedToOriginal(offset: Int): Int {
+                return when {
+                    offset <= pn -> offset
+                    offset >= transformed.length - an -> offset - transformed.length + originalText.length
+                    else -> pn
+                }
+            }
+        }
+        return TransformedText(AnnotatedString(transformed), offsetMapping)
     }
 }

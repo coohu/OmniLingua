@@ -101,7 +101,7 @@ class AppPreferences(context: Context) {
                 val list = mutableListOf<LlmNodeConfig>()
                 for (i in 0 until jsonArray.length()) {
                     val obj = jsonArray.getJSONObject(i)
-                    val provider = obj.optString("provider", "google")
+                    val provider = obj.optString("provider", "openai")
                     list.add(
                         LlmNodeConfig(
                             id = obj.optString("id", java.util.UUID.randomUUID().toString()),
@@ -180,10 +180,10 @@ data class LlmNodeConfig(
 
         fun getDefaultTextModelId(provider: String): String {
             return when (provider) {
-                "google" -> "gemini-3.5-flash"
-                "openai" -> "gpt-4o-mini"
-                "anthropic" -> "claude-3-5-sonnet-20241022"
-                "ollama" -> "llama3"
+                "google" -> "gemini-3.6-flash"
+                "openai" -> "openai/gpt-5-nano"
+                "anthropic" -> "claude-sonnet-5"
+                "ollama" -> "gemma4:e4b"
                 else -> ""
             }
         }
@@ -191,9 +191,9 @@ data class LlmNodeConfig(
         fun getDefaultAudioModelId(provider: String): String {
             return when (provider) {
                 "google" -> "gemini-3.5-flash"
-                "openai" -> "tts-1"
-                "anthropic" -> "claude-3-5-sonnet-20241022"
-                "ollama" -> "llama3"
+                "openai" -> "openai/gpt-5.4-nano"
+                "anthropic" -> "claude-haiku-4.5"
+                "ollama" -> "gemma4:e4b"
                 else -> ""
             }
         }
