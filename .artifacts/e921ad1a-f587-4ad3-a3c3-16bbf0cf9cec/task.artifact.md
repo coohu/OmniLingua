@@ -1,0 +1,5 @@
+- [x] Modify `build.gradle.kts` (root) to set `compileSdkVersion` as Int
+- [x] Modify `app/build.gradle.kts` to use `compileSdk` property and remove `debugConfig`
+- [ ] Verify build with `./gradlew :app:assembleDebug`
+- [ ] Modify `ApiClient.kt` to update `OllamaResponse` (previously planned)
+- [ ] Modify `LanguageRepository.kt` to fix `callOllama` (previously planned)

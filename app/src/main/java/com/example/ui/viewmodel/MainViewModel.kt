@@ -75,6 +75,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _sttState = MutableStateFlow(SpeechManager.SttState.IDLE)
     val sttState: StateFlow<SpeechManager.SttState> = _sttState.asStateFlow()
 
+    private val _audioLevel = MutableStateFlow(0f)
+    val audioLevel: StateFlow<Float> = _audioLevel.asStateFlow()
+
     // CUI system prompt change announcement Toast trigger state
     private val _cuiAnnouncement = MutableStateFlow<String?>(null)
     val cuiAnnouncement: StateFlow<String?> = _cuiAnnouncement.asStateFlow()
@@ -103,7 +106,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     sendMessage(recognizedText)
                 }
             },
-            onSttStateChanged = { state -> _sttState.value = state }
+            onSttStateChanged = { state -> _sttState.value = state },
+            onAudioLevelChanged = { level -> _audioLevel.value = level }
         )
 
         // Load the most recent session or create a default one
@@ -136,6 +140,92 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearErrorMessage() {
         _errorMessage.value = null
+    }
+
+    private fun mapRawErrorToFriendlyMessage(rawError: String, uiLang: String): String {
+        val isZh = uiLang.equals("zh", ignoreCase = true)
+        val errorLower = rawError.lowercase()
+
+        return when {
+            // Missing API Key cases
+            errorLower.contains("missing api key") || 
+            errorLower.contains("not set") || 
+            errorLower.contains("is not set") || 
+            errorLower.contains("blank") -> {
+                if (isZh) {
+                    "未检测到 API 密钥。请在“设置”中配置您的密钥，或在 AI Studio 的 Secrets 面板中添加。"
+                } else {
+                    "API Key is missing. Please configure your key in Settings or add it in the AI Studio Secrets panel."
+                }
+            }
+
+            // Rate Limit cases
+            errorLower.contains("rate_limit") || 
+            errorLower.contains("429") || 
+            errorLower.contains("quota") || 
+            errorLower.contains("limit exceeded") -> {
+                if (isZh) {
+                    "服务请求过于频繁或超出配额配额（HTTP 429）。请稍后再试，或尝试切换至备用大模型节点。"
+                } else {
+                    "API quota or rate limit exceeded (HTTP 429). Please try again in a moment, or switch to a fallback node."
+                }
+            }
+
+            // Auth / Invalid key cases
+            errorLower.contains("401") || 
+            errorLower.contains("unauthorized") || 
+            errorLower.contains("auth") || 
+            errorLower.contains("invalid_api_key") || 
+            errorLower.contains("invalid key") || 
+            errorLower.contains("key is invalid") ||
+            errorLower.contains("api key is invalid") -> {
+                if (isZh) {
+                    "API 验证失败（HTTP 401）。请在“设置”中检查您填写的 API 密钥是否正确。"
+                } else {
+                    "API authentication failed (HTTP 401). Please verify that your configured API key is correct in Settings."
+                }
+            }
+
+            // Connection/Timeout cases
+            errorLower.contains("timeout") || 
+            errorLower.contains("connect") || 
+            errorLower.contains("host") || 
+            errorLower.contains("resolv") || 
+            errorLower.contains("socket") || 
+            errorLower.contains("connection error") ||
+            errorLower.contains("network connection timeout") -> {
+                if (isZh) {
+                    "网络连接超时或解析失败。请确保设备可以正常访问网络，或检查您配置的基础 URL 是否正确。"
+                } else {
+                    "Network connection timeout or resolution failed. Please ensure your device has internet access, or verify your base URL."
+                }
+            }
+
+            // Generic HTTP Bad Request / API errors
+            errorLower.contains("400") || errorLower.contains("bad request") -> {
+                if (isZh) {
+                    "请求格式有误（HTTP 400）。可能是当前模型不支持当前参数，请尝试在“设置”中更换模型。"
+                } else {
+                    "Bad Request (HTTP 400). The selected model may not support current request parameters, please try another model."
+                }
+            }
+
+            errorLower.contains("500") || errorLower.contains("502") || errorLower.contains("503") || errorLower.contains("504") || errorLower.contains("server error") -> {
+                if (isZh) {
+                    "远程服务器内部错误（HTTP 5xx）。服务商暂时不可用，请稍候再试或切换至其他备用节点。"
+                } else {
+                    "Remote server internal error (HTTP 5xx). The provider is temporarily unavailable, please try again later or switch to a fallback node."
+                }
+            }
+
+            else -> {
+                if (isZh) {
+                    "大模型节点服务暂时不可用，请检查设置。错误简述: $rawError"
+                } else {
+                    "LLM Node is temporarily unavailable, please verify settings. Error detail: $rawError"
+                }
+            }
+        }
     }
 
     fun setActiveSession(sessionId: Long) {
@@ -217,7 +307,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             if (result.error != null) {
-                _errorMessage.value = "Node failed: ${result.error}"
+                _errorMessage.value = mapRawErrorToFriendlyMessage(result.error, _uiLanguage.value)
             }
 
             // 4. Parse the LLM response metadata (CUI actions, translations, corrections, flashcards)
@@ -297,6 +387,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         speechManager?.stopListening()
     }
 
+    fun cancelListening() {
+        speechManager?.cancelListening()
+    }
     // --- Bubble Helper Toggles ---
 
     fun toggleTranslation(messageId: Long) {

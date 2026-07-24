@@ -2,13 +2,26 @@ package com.example.data.repository
 
 import android.content.Context
 import android.util.Log
+import com.aallam.openai.api.chat.ChatCompletionRequest
+import com.aallam.openai.api.chat.ChatMessage
+import com.aallam.openai.api.chat.ChatRole
+import com.aallam.openai.api.http.Timeout
+import com.aallam.openai.api.model.ModelId
+import com.aallam.openai.client.OpenAI
+import com.aallam.openai.client.OpenAIConfig
+import com.aallam.openai.client.OpenAIHost
 import com.example.data.api.*
 import com.example.data.db.*
 import com.example.data.pref.AppPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
-import retrofit2.Response
+import com.example.data.pref.LlmNodeConfig
+import kotlin.time.Duration.Companion.seconds
+import com.anthropic.models.messages.Message as AnthropicResponseMessage
+import com.anthropic.client.AnthropicClient
+import com.anthropic.client.okhttp.AnthropicOkHttpClient
+import com.anthropic.models.messages.MessageCreateParams
 
 data class LlmResult(
     val replyText: String,
@@ -27,6 +40,10 @@ class LanguageRepository(
 ) {
     private val prefs = AppPreferences(context)
 
+    // Temporarily cached active configuration (in-memory only, resets on app restart)
+    @Volatile
+    private var activeConfigNodeId: String? = null
+
     // Room DB getters
     val allSessions: Flow<List<Session>> = sessionDao.getAllSessions()
     val allFlashcards: Flow<List<Flashcard>> = flashcardDao.getAllFlashcards()
@@ -35,7 +52,6 @@ class LanguageRepository(
     fun getMessagesForSession(sessionId: Long): Flow<List<Message>> = messageDao.getMessagesForSession(sessionId)
     fun getReportsForSession(sessionId: Long): Flow<List<CorrectionReport>> = reportDao.getReportsForSession(sessionId)
 
-    // Database Actions
     suspend fun createSession(title: String, language: String, difficulty: String): Long = withContext(Dispatchers.IO) {
         val systemPrompt = buildSystemPrompt(language, difficulty)
         val session = Session(
@@ -78,10 +94,10 @@ class LanguageRepository(
     // System Prompt builder
     private fun buildSystemPrompt(language: String, difficulty: String): String {
         return """
-            You are OmniLingua, an advanced AI Language Tutor. Your role is to help the user practice their target language ($language) at $difficulty level.
+            You are ${prefs.characterName}, an advanced AI Language Tutor. Your role is to help the user practice their target language ($language) at $difficulty level.
             Converse in a natural, friendly, and helpful manner. Keep your responses brief and conversational (max 2-3 sentences), mimicking a real chat partner.
             Always use standard vocabulary suitable for $difficulty level.
-
+            ${prefs.characterDesc}
             At the very end of your response, you MUST append a parsing metadata section separated by a line with exactly "---":
             ---
             [Translation]: Your reply translated to user's native language (Chinese/English).
@@ -96,118 +112,138 @@ class LanguageRepository(
         """.trimIndent()
     }
 
-    // --- Core Chat / LLM Service ---
-
     suspend fun sendMessageToLlm(
         sessionId: Long,
         userMessage: String,
         history: List<Message>
     ): LlmResult = withContext(Dispatchers.IO) {
         val session = sessionDao.getSessionById(sessionId) ?: throw IllegalArgumentException("Session not found")
-        
-        // 1. Determine active provider & models
-        val provider = prefs.currentProvider
-        val model = prefs.currentModel
-        
-        Log.d("OmniLingua", "Sending message using primary: $provider with model: $model")
+        val nodes = prefs.getLlmNodes()
 
-        // 2. Attempt call with primary provider
-        val result = try {
-            executeLlmCall(provider, model, session.systemPrompt, history, userMessage)
-        } catch (e: Exception) {
-            Log.e("OmniLingua", "Primary provider $provider failed: ${e.message}", e)
-            null
-        }
-
-        // 3. Fallback logic
-        if (result == null || result.isError) {
-            val fallbackProvider = prefs.fallbackProvider
-            val fallbackModel = prefs.fallbackModel
-
-            if (fallbackProvider != "none" && fallbackProvider != provider) {
-                Log.d("OmniLingua", "Triggering Fallback: $fallbackProvider with model: $fallbackModel")
-                try {
-                    val fallbackResult = executeLlmCall(fallbackProvider, fallbackModel, session.systemPrompt, history, userMessage)
-                    if (!fallbackResult.isError) {
-                        return@withContext LlmResult(
-                            replyText = fallbackResult.text,
-                            finalProvider = fallbackProvider,
-                            fallbackTriggered = true,
-                            rawResponse = fallbackResult.text
-                        )
-                    }
-                } catch (e: Exception) {
-                    Log.e("OmniLingua", "Fallback provider $fallbackProvider failed too: ${e.message}", e)
-                }
-            }
-            
-            // Both failed, return the primary error or a general failure
+        if (nodes.isEmpty()) {
             return@withContext LlmResult(
-                replyText = "Error: Failed to connect to any language learning model nodes. Please check your API keys and internet connection in Settings.",
-                finalProvider = provider,
+                replyText = "Error: No LLM model nodes configured. Please add a model node in Settings.",
+                finalProvider = "unknown",
                 fallbackTriggered = false,
                 rawResponse = "",
-                error = result?.errorMsg ?: "Network connection timeout"
+                error = "No nodes available"
             )
         }
 
-        // 4. Return success result
+        // 1. Try Cached active configuration node first
+        val cachedId = activeConfigNodeId
+        if (cachedId != null) {
+            val cachedNode = nodes.find { it.id == cachedId }
+            if (cachedNode != null) {
+                Log.d("OmniLingua", "Using cached active node #${nodes.indexOf(cachedNode) + 1} (${cachedNode.provider} / ${cachedNode.textModelId})")
+                try {
+                    val result = executeCallForNode(cachedNode, session.systemPrompt, history, userMessage)
+                    if (!result.isError) {
+                        return@withContext LlmResult(
+                            replyText = result.text,
+                            finalProvider = cachedNode.provider,
+                            fallbackTriggered = false,
+                            rawResponse = result.text
+                        )
+                    } else {
+                        Log.w("OmniLingua", "Cached active node failed: ${result.errorMsg}. Resetting cache and trying sequential scan...")
+                        activeConfigNodeId = null
+                    }
+                } catch (e: Exception) {
+                    Log.e("OmniLingua", "Cached active node threw exception: ${e.message}. Resetting cache...")
+                    activeConfigNodeId = null
+                }
+            } else {
+                activeConfigNodeId = null
+            }
+        }
+
+        // 2. Sequential scanning across configured nodes in order
+        var lastErrorMsg = "No LLM nodes reachable"
+        for ((index, node) in nodes.withIndex()) {
+            val effectiveModel = node.textModelId.ifEmpty { LlmNodeConfig.getDefaultTextModelId(node.provider) }
+            Log.d("OmniLingua", "Sequential attempt node #${index + 1}: ${node.provider} with model $effectiveModel")
+            try {
+                val result = executeCallForNode(node, session.systemPrompt, history, userMessage)
+                if (!result.isError) {
+                    Log.d("OmniLingua", "Successfully connected to node #${index + 1} (${node.provider} / $effectiveModel). Caching active node ID.")
+                    activeConfigNodeId = node.id
+                    return@withContext LlmResult(
+                        replyText = result.text,
+                        finalProvider = node.provider,
+                        fallbackTriggered = index > 0,
+                        rawResponse = result.text
+                    )
+                } else {
+                    lastErrorMsg = result.errorMsg ?: "Error from node #${index + 1} (${node.provider})"
+                }
+            } catch (e: Exception) {
+                lastErrorMsg = e.message ?: "Exception calling node #${index + 1} (${node.provider})"
+                Log.e("OmniLingua", "Node #${index + 1} call failed: $lastErrorMsg")
+            }
+        }
+
+        // If all nodes failed
         return@withContext LlmResult(
-            replyText = result.text,
-            finalProvider = provider,
+            replyText = "Error: Failed to connect to any language learning model nodes. Please check your API keys and internet connection in Settings.",
+            finalProvider = "unknown",
             fallbackTriggered = false,
-            rawResponse = result.text
+            rawResponse = "",
+            error = lastErrorMsg
         )
     }
 
+    private suspend fun executeCallForNode(
+        node: LlmNodeConfig,
+        systemInstruction: String,
+        history: List<Message>,
+        newPrompt: String
+    ): LlmResponseRaw {
+        val model = node.textModelId.ifEmpty { LlmNodeConfig.getDefaultTextModelId(node.provider) }
+        val baseUrl = node.baseUrl.ifEmpty { LlmNodeConfig.getDefaultBaseUrl(node.provider) }
+        Log.d("executeCallForNode", node.toString())
+        return when (node.provider) {
+            "google" -> {
+                val key = if (node.apiKey.isNotEmpty()) node.apiKey else prefs.getEffectiveGoogleApiKey()
+                callGoogleGemini(model, systemInstruction, history, newPrompt, baseUrl, key)
+            }
+            "openai" -> {
+                callOpenAi(model, systemInstruction, history, newPrompt, baseUrl, node.apiKey)
+            }
+            "anthropic" -> {
+                callAnthropic(model, systemInstruction, history, newPrompt, baseUrl, node.apiKey)
+            }
+            "ollama" -> {
+                callOllama(model, systemInstruction, history, newPrompt, baseUrl, if (node.apiKey.isEmpty()) "ollama" else node.apiKey)
+            }
+            else -> LlmResponseRaw("Unknown provider", true, "Unknown provider configured")
+        }
+    }
     private data class LlmResponseRaw(
         val text: String,
         val isError: Boolean,
         val errorMsg: String? = null
     )
 
-    private suspend fun executeLlmCall(
-        provider: String,
-        model: String,
-        systemInstruction: String,
-        history: List<Message>,
-        newPrompt: String
-    ): LlmResponseRaw {
-        return when (provider) {
-            "google" -> callGoogleGemini(model, systemInstruction, history, newPrompt)
-            "openai" -> callOpenAi(model, systemInstruction, history, newPrompt, prefs.openaiBaseUrl, prefs.openaiApiKey)
-            "anthropic" -> callAnthropic(model, systemInstruction, history, newPrompt, prefs.anthropicBaseUrl, prefs.anthropicApiKey)
-            "ollama" -> callOpenAi(model, systemInstruction, history, newPrompt, prefs.ollamaBaseUrl, "") // Ollama uses OpenAI format with empty key
-            else -> LlmResponseRaw("Unknown provider", true, "Unknown provider configured")
-        }
-    }
-
-    // --- Provider-Specific API Handlers ---
-
     private suspend fun callGoogleGemini(
         model: String,
         systemInstruction: String,
         history: List<Message>,
-        newPrompt: String
+        newPrompt: String,
+        baseUrl: String,
+        apiKey: String
     ): LlmResponseRaw {
-        val apiKey = prefs.getEffectiveGoogleApiKey()
         if (apiKey.isEmpty()) {
             return LlmResponseRaw("Missing API Key", true, "Google API Key is not set in settings or secrets panel.")
         }
 
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
-        
-        // Build conversation history
+        val url = if (baseUrl.endsWith("/")) "${baseUrl}models/$model:generateContent?key=$apiKey" else "$baseUrl/models/$model:generateContent?key=$apiKey"
         val contents = mutableListOf<GeminiContent>()
-        
-        // Add history turns
         history.forEach { msg ->
             val roleName = if (msg.role == "user") "user" else "model"
             contents.add(GeminiContent(role = roleName, parts = listOf(GeminiPart(text = msg.text))))
         }
-        // Add new prompt
         contents.add(GeminiContent(role = "user", parts = listOf(GeminiPart(text = newPrompt))))
-
         val request = GeminiRequest(
             contents = contents,
             systemInstruction = GeminiContent(parts = listOf(GeminiPart(text = systemInstruction))),
@@ -234,39 +270,116 @@ class LanguageRepository(
         baseUrl: String,
         apiKey: String
     ): LlmResponseRaw {
-        val authHeader = if (apiKey.isNotEmpty()) "Bearer $apiKey" else "Bearer ollama"
-        val url = if (baseUrl.endsWith("/")) "${baseUrl}chat/completions" else "$baseUrl/chat/completions"
-
-        val messages = mutableListOf<OpenAiMessage>()
-        // Add system instruction
-        messages.add(OpenAiMessage("system", systemInstruction))
-        // Add history
-        history.forEach { msg ->
-            val roleName = if (msg.role == "user") "user" else "assistant"
-            messages.add(OpenAiMessage(roleName, msg.text))
-        }
-        // Add new prompt
-        messages.add(OpenAiMessage("user", newPrompt))
-
-        val request = OpenAiRequest(
-            model = model,
-            messages = messages,
-            temperature = 0.7f
-        )
-
-        val response = ApiClient.universalService.generateOpenAiContent(url, authHeader, request)
-        if (response.isSuccessful) {
-            val body = response.body()
-            val text = body?.choices?.firstOrNull()?.message?.content
-            if (text != null) {
-                return LlmResponseRaw(text, false)
+        return try {
+            val cleanUrl = baseUrl.trim().trimEnd('/')
+            val targetHost = when {
+                cleanUrl.isBlank() -> "https://api.openai.com/v1/"
+                cleanUrl.endsWith("/chat/completions") -> {
+                    cleanUrl.removeSuffix("/chat/completions").trimEnd('/') + "/"
+                }
+                cleanUrl.endsWith("/v1") -> "$cleanUrl/"
+                else -> "$cleanUrl/v1/"
             }
+            val openAI = OpenAI(
+                config = OpenAIConfig(
+                    token = apiKey.trim(),
+                    host = OpenAIHost(targetHost),
+                    timeout = Timeout(socket = 40.seconds, request = 40.seconds)
+                )
+            )
+            val chatMessages = mutableListOf<ChatMessage>()
+            if (systemInstruction.isNotBlank()) {
+                chatMessages.add(ChatMessage(role = ChatRole.System, content = systemInstruction))
+            }
+            history.forEach { msg ->
+                val role = if (msg.role == "user") ChatRole.User else ChatRole.Assistant
+                chatMessages.add(ChatMessage(role = role, content = msg.text))
+            }
+            chatMessages.add(ChatMessage(role = ChatRole.User, content = newPrompt))
+            val request = ChatCompletionRequest(
+                model = ModelId(model),
+                messages = chatMessages,
+                temperature = 0.7
+            )
+            val completion = openAI.chatCompletion(request)
+            val responseText = completion.choices.firstOrNull()?.message?.content
+            if (!responseText.isNullOrBlank()) {
+                LlmResponseRaw(responseText, false)
+            } else {
+                LlmResponseRaw("Error: Empty response from OpenAI model", true, "No content returned")
+            }
+        } catch (e: Exception) {
+            Log.e("callOpenAi", "SDK Exception: ${e.stackTraceToString()}")
+            LlmResponseRaw("Error: ${e.localizedMessage ?: e.message}", true, e.stackTraceToString())
         }
-        val errorString = response.errorBody()?.string() ?: "Unknown OpenAI API error"
-        return LlmResponseRaw("Error: $errorString", true, errorString)
+    }
+    private suspend fun callAnthropic(
+        model: String,
+        systemInstruction: String,
+        history: List<com.example.data.db.Message>,
+        newPrompt: String,
+        baseUrl: String,
+        apiKey: String
+    ): LlmResponseRaw = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) {
+            return@withContext LlmResponseRaw("Missing API Key", true, "Anthropic API Key is not set in settings.")
+        }
+        try {
+            val cleanUrl = baseUrl.trim().trimEnd('/')
+            val url = when {
+                cleanUrl.isBlank() -> "https://api.anthropic.com/"
+                cleanUrl.endsWith("/messages") -> {
+                    val stripped = cleanUrl.removeSuffix("/messages").trimEnd('/')
+                    if (stripped.endsWith("/v1")) {
+                        stripped.removeSuffix("/v1").trimEnd('/') + "/"
+                    } else {
+                        "$stripped/"
+                    }
+                }
+                cleanUrl.endsWith("/v1") -> {
+                    cleanUrl.removeSuffix("/v1").trimEnd('/') + "/"
+                }
+                else -> "$cleanUrl/"
+            }
+            val clientBuilder = AnthropicOkHttpClient.builder().apiKey(apiKey.trim())
+            clientBuilder.baseUrl(url)
+            val client: AnthropicClient = clientBuilder.build()
+            val paramsBuilder = MessageCreateParams.builder()
+                .model(model)
+                .maxTokens(4096L)
+            if (systemInstruction.isNotBlank()) {
+                paramsBuilder.system(systemInstruction)
+            }
+            history.forEach { msg ->
+                if (msg.role == "user") {
+                    paramsBuilder.addUserMessage(msg.text)
+                } else {
+                    paramsBuilder.addAssistantMessage(msg.text)
+                }
+            }
+            paramsBuilder.addUserMessage(newPrompt)
+            val response: AnthropicResponseMessage = client.messages().create(paramsBuilder.build())
+            val responseText = response.content().asSequence()
+                .mapNotNull { block ->
+                    if (block.isText()) {
+                        block.asText().text()
+                    } else {
+                        null
+                    }
+                }
+                .joinToString("\n")
+
+            if (responseText.isNotBlank()) {
+                LlmResponseRaw(responseText, false)
+            } else {
+                LlmResponseRaw("Error: Empty response from Anthropic API", true, "No content returned")
+            }
+        } catch (e: Exception) {
+            LlmResponseRaw("Error: ${e.localizedMessage ?: e.message}", true, e.stackTraceToString())
+        }
     }
 
-    private suspend fun callAnthropic(
+    private suspend fun callOllama(
         model: String,
         systemInstruction: String,
         history: List<Message>,
@@ -274,40 +387,41 @@ class LanguageRepository(
         baseUrl: String,
         apiKey: String
     ): LlmResponseRaw {
-        if (apiKey.isEmpty()) {
-            return LlmResponseRaw("Missing API Key", true, "Anthropic API Key is not set in settings.")
+        val authHeader = if (apiKey.isNotEmpty()) "Bearer $apiKey" else null
+        var cleanUrl = baseUrl.trimEnd('/')
+        // If the base URL ends with /v1, strip it for native /api/chat
+        if (cleanUrl.endsWith("/v1")) {
+            cleanUrl = cleanUrl.removeSuffix("/v1").trimEnd('/')
         }
-        val url = if (baseUrl.endsWith("/")) "${baseUrl}v1/messages" else "$baseUrl/v1/messages"
 
-        val messages = mutableListOf<AnthropicMessage>()
-        // Add history
+        val url = when {
+            cleanUrl.endsWith("/api/chat") -> cleanUrl
+            cleanUrl.endsWith("/api") -> "$cleanUrl/chat"
+            else -> "$cleanUrl/api/chat"
+        }
+        val messages = mutableListOf<OpenAiMessage>()
+        messages.add(OpenAiMessage("system", systemInstruction))
         history.forEach { msg ->
             val roleName = if (msg.role == "user") "user" else "assistant"
-            messages.add(AnthropicMessage(roleName, msg.text))
+            messages.add(OpenAiMessage(roleName, msg.text))
         }
-        // Add new prompt
-        messages.add(AnthropicMessage("user", newPrompt))
-
-        val request = AnthropicRequest(
+        messages.add(OpenAiMessage("user", newPrompt))
+        val request = OllamaRequest(
             model = model,
-            system = systemInstruction,
             messages = messages,
-            temperature = 0.7f
+            stream = false
         )
-
-        val response = ApiClient.universalService.generateAnthropicContent(url, apiKey, request = request)
+        val response = ApiClient.universalService.generateOllamaContent(url, authHeader, request)
         if (response.isSuccessful) {
             val body = response.body()
-            val text = body?.content?.firstOrNull()?.text
+            val text = body?.message?.content
             if (text != null) {
                 return LlmResponseRaw(text, false)
             }
         }
-        val errorString = response.errorBody()?.string() ?: "Unknown Anthropic API error"
+        val errorString = response.errorBody()?.string() ?: "Unknown Ollama API error"
         return LlmResponseRaw("Error: $errorString", true, errorString)
     }
-
-    // --- Parser Engine for Response metadata (Translations, Corrections, Flashcards, Commands) ---
 
     data class ParsedLlmResponse(
         val cleanReply: String,
@@ -458,3 +572,4 @@ class LanguageRepository(
         }
     }
 }
+

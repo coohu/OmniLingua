@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -22,32 +23,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.localization.LocaleStrings
 import com.example.ui.viewmodel.MainViewModel
-
+import com.example.data.pref.LlmNodeConfig
 @Composable
 fun SettingsScreen(viewModel: MainViewModel) {
     val prefs = viewModel.preferences
     val context = LocalContext.current
-
     val uiLanguage by viewModel.uiLanguage.collectAsState()
     val strings = LocaleStrings.get(uiLanguage)
-
-    // Local mutable state for credentials inputs
-    var googleKey by remember { mutableStateOf(prefs.googleApiKey) }
-    var openaiKey by remember { mutableStateOf(prefs.openaiApiKey) }
-    var openaiUrl by remember { mutableStateOf(prefs.openaiBaseUrl) }
-    var anthropicKey by remember { mutableStateOf(prefs.anthropicApiKey) }
-    var anthropicUrl by remember { mutableStateOf(prefs.anthropicBaseUrl) }
-    var ollamaUrl by remember { mutableStateOf(prefs.ollamaBaseUrl) }
-
-    var currentProvider by remember { mutableStateOf(prefs.currentProvider) }
-    var currentModel by remember { mutableStateOf(prefs.currentModel) }
-    var fallbackProvider by remember { mutableStateOf(prefs.fallbackProvider) }
-    var fallbackModel by remember { mutableStateOf(prefs.fallbackModel) }
-
+    val isZh = uiLanguage == "zh"
+    var nodesList by remember { mutableStateOf(prefs.getLlmNodes().toMutableList()) }
+    var expandedNodeIds by remember { mutableStateOf(setOf(nodesList.firstOrNull()?.id ?: "")) }
     var ttsSpeed by remember { mutableStateOf(prefs.ttsSpeed) }
     var ttsPitch by remember { mutableStateOf(prefs.ttsPitch) }
     var showTranslation by remember { mutableStateOf(prefs.showTranslationByDefault) }
-
+    var characterName by remember { mutableStateOf(prefs.characterName) }
+    var characterDesc by remember { mutableStateOf(prefs.characterDesc) }
     val scrollState = rememberScrollState()
 
     Column(
@@ -57,15 +47,12 @@ fun SettingsScreen(viewModel: MainViewModel) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // --- Header Banner ---
         Text(
             text = strings.settingsTitle,
             color = Color.White,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold
         )
-
-        // --- UI Language Settings ---
         Card(
             colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
             shape = RoundedCornerShape(16.dp),
@@ -112,238 +99,98 @@ fun SettingsScreen(viewModel: MainViewModel) {
                 }
             }
         }
-
-        // --- Active Node Configuration ---
-        Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = strings.activeLlmNode,
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Selector
-                Text(text = strings.activeProvider, color = Color(0xFF94A3B8), fontSize = 12.sp)
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val providers = listOf("google", "openai", "anthropic", "ollama")
-                    providers.forEach { provider ->
-                        Button(
-                            onClick = {
-                                currentProvider = provider
-                                // Provide sensible model default
-                                currentModel = when (provider) {
-                                    "google" -> "gemini-3.5-flash"
-                                    "openai" -> "gpt-4o-mini"
-                                    "anthropic" -> "claude-3-5-sonnet-20241022"
-                                    "ollama" -> "llama3"
-                                    else -> ""
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (currentProvider == provider) Color(0xFF3B82F6) else Color(0xFF334155)
-                            ),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
-                        ) {
-                            val displayName = provider.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-                            Text(text = displayName, color = Color.White, fontSize = 12.sp)
-                        }
+        nodesList.forEachIndexed { index, node ->
+            val isExpanded = expandedNodeIds.contains(node.id)
+            LlmNodeCard(
+                index = index,
+                node = node,
+                totalNodes = nodesList.size,
+                isExpanded = isExpanded,
+                onToggleExpand = {
+                    expandedNodeIds = if (isExpanded) {
+                        expandedNodeIds - node.id
+                    } else {
+                        expandedNodeIds + node.id
                     }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                OutlinedTextField(
-                    value = currentModel,
-                    onValueChange = { currentModel = it },
-                    label = { Text(strings.modelIdentifier) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedLabelColor = Color(0xFF3B82F6),
-                        unfocusedLabelColor = Color(0xFF94A3B8)
-                    ),
-                    modifier = Modifier.fillMaxWidth().testTag("active_model_input")
-                )
-            }
-        }
-
-        // --- Multi-Provider Credentials Settings ---
-        Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = strings.apiKeyManagement,
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = strings.apiKeyDesc,
-                    color = Color(0xFF64748B),
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
-
-                HorizontalDivider(color = Color(0xFF334155))
-
-                // --- Google ---
-                Text(text = "Google Gemini", color = Color(0xFF60A5FA), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                OutlinedTextField(
-                    value = googleKey,
-                    onValueChange = { googleKey = it },
-                    label = { Text(strings.geminiApiKey) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedLabelColor = Color(0xFF3B82F6),
-                        unfocusedLabelColor = Color(0xFF94A3B8)
-                    ),
-                    modifier = Modifier.fillMaxWidth().testTag("google_key_input")
-                )
-
-                // --- OpenAI ---
-                Text(text = "OpenAI", color = Color(0xFF10B981), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                OutlinedTextField(
-                    value = openaiKey,
-                    onValueChange = { openaiKey = it },
-                    label = { Text(strings.openaiApiKey) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedLabelColor = Color(0xFF3B82F6),
-                        unfocusedLabelColor = Color(0xFF94A3B8)
-                    ),
-                    modifier = Modifier.fillMaxWidth().testTag("openai_key_input")
-                )
-                OutlinedTextField(
-                    value = openaiUrl,
-                    onValueChange = { openaiUrl = it },
-                    label = { Text(strings.openaiBaseUrl) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedLabelColor = Color(0xFF3B82F6),
-                        unfocusedLabelColor = Color(0xFF94A3B8)
-                    ),
-                    modifier = Modifier.fillMaxWidth().testTag("openai_url_input")
-                )
-
-                // --- Anthropic ---
-                Text(text = "Anthropic Claude", color = Color(0xFFF59E0B), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                OutlinedTextField(
-                    value = anthropicKey,
-                    onValueChange = { anthropicKey = it },
-                    label = { Text(strings.claudeApiKey) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedLabelColor = Color(0xFF3B82F6),
-                        unfocusedLabelColor = Color(0xFF94A3B8)
-                    ),
-                    modifier = Modifier.fillMaxWidth().testTag("anthropic_key_input")
-                )
-                OutlinedTextField(
-                    value = anthropicUrl,
-                    onValueChange = { anthropicUrl = it },
-                    label = { Text(strings.claudeBaseUrl) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedLabelColor = Color(0xFF3B82F6),
-                        unfocusedLabelColor = Color(0xFF94A3B8)
-                    ),
-                    modifier = Modifier.fillMaxWidth().testTag("anthropic_url_input")
-                )
-
-                // --- Ollama ---
-                Text(text = "Ollama Local Node", color = Color(0xFFEC4899), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                OutlinedTextField(
-                    value = ollamaUrl,
-                    onValueChange = { ollamaUrl = it },
-                    label = { Text(strings.ollamaUrl) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedLabelColor = Color(0xFF3B82F6),
-                        unfocusedLabelColor = Color(0xFF94A3B8)
-                    ),
-                    modifier = Modifier.fillMaxWidth().testTag("ollama_url_input")
-                )
-            }
-        }
-
-        // --- High-Availability Fallback Settings ---
-        Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = strings.fallbackTitle,
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Text(text = strings.fallbackProvider, color = Color(0xFF94A3B8), fontSize = 12.sp)
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val fallbacks = listOf("none", "google", "openai", "ollama")
-                    fallbacks.forEach { fProvider ->
-                        Button(
-                            onClick = { fallbackProvider = fProvider },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (fallbackProvider == fProvider) Color(0xFFEF4444) else Color(0xFF334155) // Red fallback indication
-                            ),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
-                        ) {
-                            val displayName = fProvider.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-                            Text(text = displayName, color = Color.White, fontSize = 11.sp)
-                        }
+                },
+                onMoveUp = {
+                    if (index > 0) {
+                        val updated = nodesList.toMutableList()
+                        val temp = updated[index]
+                        updated[index] = updated[index - 1]
+                        updated[index - 1] = temp
+                        nodesList = updated
                     }
-                }
-
-                if (fallbackProvider != "none") {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = fallbackModel,
-                        onValueChange = { fallbackModel = it },
-                        label = { Text(strings.fallbackModel) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedLabelColor = Color(0xFF3B82F6),
-                            unfocusedLabelColor = Color(0xFF94A3B8)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
+                },
+                onMoveDown = {
+                    if (index < nodesList.size - 1) {
+                        val updated = nodesList.toMutableList()
+                        val temp = updated[index]
+                        updated[index] = updated[index + 1]
+                        updated[index + 1] = temp
+                        nodesList = updated
+                    }
+                },
+                onDelete = {
+                    if (nodesList.size > 1) {
+                        val updated = nodesList.toMutableList()
+                        updated.removeAt(index)
+                        nodesList = updated
+                        expandedNodeIds = expandedNodeIds - node.id
+                    } else {
+                        Toast.makeText(
+                            context,
+                            if (isZh) "保留至少一个主模型节点，无法全部删除" else "Must keep at least one model node",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                },
+                onNodeChange = { updatedNode ->
+                    val updated = nodesList.toMutableList()
+                    updated[index] = updatedNode
+                    nodesList = updated
+                },
+                isZh = isZh
+            )
         }
 
-        // --- Audio & TTS Configurations ---
+        OutlinedButton(
+            onClick = {
+                val newNode = LlmNodeConfig(
+                    id = java.util.UUID.randomUUID().toString(),
+                    provider = "openai",
+                    baseUrl = LlmNodeConfig.getDefaultBaseUrl("openai"),
+                    apiKey = "",
+                    textModelId = LlmNodeConfig.getDefaultTextModelId("openai"),
+                    audioModelId = LlmNodeConfig.getDefaultAudioModelId("openai")
+                )
+                val updated = nodesList.toMutableList()
+                updated.add(newNode)
+                nodesList = updated
+                expandedNodeIds = expandedNodeIds + newNode.id
+            },
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF60A5FA)),
+            border = BorderStroke(1.dp, Color(0xFF3B82F6)),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp)
+                .testTag("add_fallback_node_btn")
+        ) {
+            Icon(
+                imageVector = Icons.Default.Add,
+                contentDescription = "Add Fallback Node",
+                tint = Color(0xFF60A5FA),
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (isZh) "添加备用节点 (Failback Node)" else "＋ Add Fallback Model Node",
+                color = Color(0xFF60A5FA),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
         Card(
             colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
             shape = RoundedCornerShape(16.dp)
@@ -358,8 +205,6 @@ fun SettingsScreen(viewModel: MainViewModel) {
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
                 )
-
-                // Speed Slider
                 Column {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -375,8 +220,6 @@ fun SettingsScreen(viewModel: MainViewModel) {
                         colors = SliderDefaults.colors(thumbColor = Color(0xFF3B82F6), activeTrackColor = Color(0xFF3B82F6))
                     )
                 }
-
-                // Pitch Slider
                 Column {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -392,8 +235,6 @@ fun SettingsScreen(viewModel: MainViewModel) {
                         colors = SliderDefaults.colors(thumbColor = Color(0xFF3B82F6), activeTrackColor = Color(0xFF3B82F6))
                     )
                 }
-
-                // Translation switch
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -411,33 +252,47 @@ fun SettingsScreen(viewModel: MainViewModel) {
                 }
             }
         }
-
-        // --- Save Buttons ---
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            OutlinedTextField(
+                value = characterName,
+                onValueChange = { characterName = it },
+                label = { Text(if (isZh) "角色名称" else "Character Name") },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.Black,
+                    unfocusedTextColor = Color.Black,
+                    focusedLabelColor = Color(0xFF3B82F6),
+                    unfocusedLabelColor = Color(0xFF94A3B8)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = characterDesc,
+                onValueChange = { characterDesc = it },
+                label = { Text(if (isZh) "角色设定" else "Character Setting") },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.Black,
+                    unfocusedTextColor = Color.Black,
+                    focusedLabelColor = Color(0xFF3B82F6),
+                    unfocusedLabelColor = Color(0xFF94A3B8)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 16.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Button(
                 onClick = {
-                    // Apply back to preferences persistence
-                    prefs.googleApiKey = googleKey
-                    prefs.openaiApiKey = openaiKey
-                    prefs.openaiBaseUrl = openaiUrl
-                    prefs.anthropicApiKey = anthropicKey
-                    prefs.anthropicBaseUrl = anthropicUrl
-                    prefs.ollamaBaseUrl = ollamaUrl
-
-                    prefs.currentProvider = currentProvider
-                    prefs.currentModel = currentModel
-                    prefs.fallbackProvider = fallbackProvider
-                    prefs.fallbackModel = fallbackModel
-
+                    prefs.saveLlmNodes(nodesList)
                     prefs.ttsSpeed = ttsSpeed
                     prefs.ttsPitch = ttsPitch
                     prefs.showTranslationByDefault = showTranslation
-
+                    prefs.characterName = characterName
+                    prefs.characterDesc = characterDesc
                     Toast.makeText(context, strings.saveSuccess, Toast.LENGTH_SHORT).show()
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)), // emerald green
@@ -449,6 +304,295 @@ fun SettingsScreen(viewModel: MainViewModel) {
                 Icon(imageVector = Icons.Default.Save, contentDescription = strings.saveConfig)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(strings.saveConfig, color = Color.White)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LlmNodeCard(
+    index: Int,
+    node: LlmNodeConfig,
+    totalNodes: Int,
+    isExpanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onDelete: () -> Unit,
+    onNodeChange: (LlmNodeConfig) -> Unit,
+    isZh: Boolean
+) {
+    val canMoveUp = index > 0
+    val canMoveDown = index < totalNodes - 1
+    val canDelete = totalNodes > 1
+
+    val providerOptions = listOf(
+        "google" to "Google Gemini API",
+        "openai" to "OpenAI API",
+        "anthropic" to "Anthropic Claude API",
+        "ollama" to "Ollama  API"
+    )
+
+    val currentProviderLabel = providerOptions.find { it.first == node.provider }?.second ?: node.provider
+    val borderStroke = BorderStroke(1.dp, Color(0xFF334155))
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+        shape = RoundedCornerShape(16.dp),
+        border = borderStroke,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onToggleExpand() }
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .background(Color(0xFF3B82F6), shape = RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = (index + 1).toString(),
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = if (index == 0) {
+                                if (isZh) "主节点: $currentProviderLabel" else "Primary: $currentProviderLabel"
+                            } else {
+                                if (isZh) "备用节点 #${index}: $currentProviderLabel" else "Fallback #${index}: $currentProviderLabel"
+                            },
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (node.textModelId.isNotEmpty()) node.textModelId else LlmNodeConfig.getDefaultTextModelId(node.provider),
+                            color = Color(0xFF94A3B8),
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (canMoveUp) {
+                        IconButton(
+                            onClick = onMoveUp,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ArrowUpward,
+                                contentDescription = "Move Up",
+                                tint = Color(0xFF60A5FA),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    if (canMoveDown) {
+                        IconButton(
+                            onClick = onMoveDown,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ArrowDownward,
+                                contentDescription = "Move Down",
+                                tint = Color(0xFF60A5FA),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    if (canDelete) {
+                        IconButton(
+                            onClick = onDelete,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Delete Node",
+                                tint = Color(0xFFEF4444),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(4.dp))
+
+                    Icon(
+                        imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (isExpanded) "Collapse" else "Expand",
+                        tint = Color(0xFF94A3B8)
+                    )
+                }
+            }
+
+            // Expanded Card Body
+            if (isExpanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .padding(bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    HorizontalDivider(color = Color(0xFF334155))
+
+                    // API 规格选择框
+                    var dropdownExpanded by remember { mutableStateOf(false) }
+                    ExposedDropdownMenuBox(
+                        expanded = dropdownExpanded,
+                        onExpandedChange = { dropdownExpanded = !dropdownExpanded }
+                    ) {
+                        OutlinedTextField(
+                            value = currentProviderLabel,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text(if (isZh) "API 接口规格" else "API Specification") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded) },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                focusedBorderColor = Color(0xFF3B82F6),
+                                unfocusedBorderColor = Color(0xFF475569),
+                                focusedLabelColor = Color(0xFF60A5FA),
+                                unfocusedLabelColor = Color(0xFF94A3B8),
+                                focusedContainerColor = Color(0xFF0F172A),
+                                unfocusedContainerColor = Color(0xFF0F172A)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = dropdownExpanded,
+                            onDismissRequest = { dropdownExpanded = false },
+                            modifier = Modifier.background(Color(0xFF1E293B))
+                        ) {
+                            providerOptions.forEach { (providerKey, label) ->
+                                DropdownMenuItem(
+                                    text = { Text(label, color = Color.White) },
+                                    onClick = {
+                                        dropdownExpanded = false
+                                        if (node.provider != providerKey) {
+                                            val newBaseUrl = LlmNodeConfig.getDefaultBaseUrl(providerKey)
+                                            val newTextModel = LlmNodeConfig.getDefaultTextModelId(providerKey)
+                                            val newAudioModel = LlmNodeConfig.getDefaultAudioModelId(providerKey)
+                                            onNodeChange(
+                                                node.copy(
+                                                    provider = providerKey,
+                                                    baseUrl = newBaseUrl,
+                                                    textModelId = newTextModel,
+                                                    audioModelId = newAudioModel
+                                                )
+                                            )
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // Base URL Input
+                    OutlinedTextField(
+                        value = node.baseUrl,
+                        onValueChange = { onNodeChange(node.copy(baseUrl = it)) },
+                        label = { Text(if (isZh) "基础 URL (Base URL)" else "Base URL") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = Color(0xFF3B82F6),
+                            unfocusedBorderColor = Color(0xFF475569),
+                            focusedLabelColor = Color(0xFF60A5FA),
+                            unfocusedLabelColor = Color(0xFF94A3B8),
+                            focusedContainerColor = Color(0xFF0F172A),
+                            unfocusedContainerColor = Color(0xFF0F172A)
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+
+                    // API Key Input
+                    OutlinedTextField(
+                        value = node.apiKey,
+                        onValueChange = { onNodeChange(node.copy(apiKey = it)) },
+                        label = { Text(if (isZh) "API 密钥 (API Key)" else "API Key") },
+                        placeholder = {
+                            if (node.provider == "google") {
+                                Text(
+                                    if (isZh) "留空默认使用 AI Studio Secrets" else "Defaults to AI Studio Secrets",
+                                    color = Color(0xFF64748B)
+                                )
+                            }
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = Color(0xFF3B82F6),
+                            unfocusedBorderColor = Color(0xFF475569),
+                            focusedLabelColor = Color(0xFF60A5FA),
+                            unfocusedLabelColor = Color(0xFF94A3B8),
+                            focusedContainerColor = Color(0xFF0F172A),
+                            unfocusedContainerColor = Color(0xFF0F172A)
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+
+                    // 文字模型 ID
+                    OutlinedTextField(
+                        value = node.textModelId,
+                        onValueChange = { onNodeChange(node.copy(textModelId = it)) },
+                        label = { Text(if (isZh) "文字模型 ID (Text Model ID)" else "Text Model ID") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = Color(0xFF3B82F6),
+                            unfocusedBorderColor = Color(0xFF475569),
+                            focusedLabelColor = Color(0xFF60A5FA),
+                            unfocusedLabelColor = Color(0xFF94A3B8),
+                            focusedContainerColor = Color(0xFF0F172A),
+                            unfocusedContainerColor = Color(0xFF0F172A)
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+
+                    // 语音模型 ID
+                    OutlinedTextField(
+                        value = node.audioModelId,
+                        onValueChange = { onNodeChange(node.copy(audioModelId = it)) },
+                        label = { Text(if (isZh) "语音模型 ID (Audio Model ID)" else "Audio Model ID") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = Color(0xFF3B82F6),
+                            unfocusedBorderColor = Color(0xFF475569),
+                            focusedLabelColor = Color(0xFF60A5FA),
+                            unfocusedLabelColor = Color(0xFF94A3B8),
+                            focusedContainerColor = Color(0xFF0F172A),
+                            unfocusedContainerColor = Color(0xFF0F172A)
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                }
             }
         }
     }

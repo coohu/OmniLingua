@@ -20,6 +20,10 @@ object LocaleStrings {
         val replyIn: String
         val voiceInput: String
         val send: String
+        val holdToTalk: String
+        val releaseToSend: String
+        val slideUpToCancel: String
+        val releaseToCancel: String
 
         // FlashcardsScreen
         val leitnerStudy: String
@@ -108,7 +112,7 @@ object LocaleStrings {
 
         override val chatLab = "Chat Lab"
         override val ttsStatus = "TTS Status"
-        override val thinking = "OmniLingua is thinking..."
+        override val thinking = "is thinking..."
         override val hideTranslation = "Hide translation"
         override val tapForTranslation = "Tap for translation"
         override val listening = "Listening to speech..."
@@ -116,6 +120,10 @@ object LocaleStrings {
         override val replyIn = "Reply in"
         override val voiceInput = "Voice Input"
         override val send = "Send"
+        override val holdToTalk = "Hold to talk, release to send"
+        override val releaseToSend = "Release to send"
+        override val slideUpToCancel = "Slide up to cancel"
+        override val releaseToCancel = "Release to cancel"
 
         override val leitnerStudy = "Leitner Study"
         override val myDictionary = "My Dictionary"
@@ -174,7 +182,7 @@ object LocaleStrings {
         override val ttsPitch = "TTS Pitch Tone"
         override val defaultTranslator = "Default Translator assistance"
         override val defaultTranslatorDesc = "Always displays mother tongue translations immediately beneath replies."
-        override val saveConfig = "Save Lab Config"
+        override val saveConfig = "Save Config"
         override val saveSuccess = "Configurations saved successfully!"
         override val uiLanguageLabel = "UI Language"
         override val uiLanguageDesc = "Select the language for the application user interface."
@@ -200,7 +208,7 @@ object LocaleStrings {
 
         override val chatLab = "聊天实验室"
         override val ttsStatus = "语音合成状态"
-        override val thinking = "OmniLingua 正在思考..."
+        override val thinking = "正在思考..."
         override val hideTranslation = "隐藏翻译"
         override val tapForTranslation = "点击翻译"
         override val listening = "正在聆听语音..."
@@ -208,6 +216,10 @@ object LocaleStrings {
         override val replyIn = "用"
         override val voiceInput = "语音输入"
         override val send = "发送"
+        override val holdToTalk = "按住说话，松开发送"
+        override val releaseToSend = "松开发送"
+        override val slideUpToCancel = "上滑取消"
+        override val releaseToCancel = "松开取消"
 
         override val leitnerStudy = "莱特纳学习"
         override val myDictionary = "我的词典"
@@ -266,7 +278,7 @@ object LocaleStrings {
         override val ttsPitch = "TTS 音调"
         override val defaultTranslator = "默认翻译助手"
         override val defaultTranslatorDesc = "始终在回复下方立即显示母语翻译。"
-        override val saveConfig = "保存实验室配置"
+        override val saveConfig = "保存配置"
         override val saveSuccess = "配置保存成功！"
         override val uiLanguageLabel = "UI 语言"
         override val uiLanguageDesc = "选择应用程序界面的语言。"

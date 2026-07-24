@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.widget.Toast
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -13,6 +14,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.VolumeUp
@@ -34,6 +36,41 @@ import com.example.data.db.Message
 import com.example.ui.speech.SpeechManager
 import com.example.ui.viewmodel.MainViewModel
 import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.core.content.ContextCompat
+import android.Manifest
+import android.content.pm.PackageManager
+
+@Composable
+private fun VoiceWaveVisualizer(audioLevel: Float, isCancel: Boolean) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.height(40.dp)
+    ) {
+        val barMultipliers = listOf(0.4f, 0.7f, 1.0f, 0.8f, 0.5f)
+        barMultipliers.forEach { multiplier ->
+            val computedDpValue = (8f + (audioLevel * 28f * multiplier)).coerceIn(8f, 36f)
+            val animatedHeight by animateDpAsState(
+                targetValue = computedDpValue.dp,
+                animationSpec = spring(stiffness = Spring.StiffnessHigh),
+                label = "bar"
+            )
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(animatedHeight)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (isCancel) Color(0xFFEF4444) else Color(0xFF10B981))
+            )
+        }
+    }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -43,19 +80,35 @@ fun ChatScreen(viewModel: MainViewModel) {
     val isLoading by viewModel.isLoading.collectAsState()
     val isSpeaking by viewModel.isSpeaking.collectAsState()
     val sttState by viewModel.sttState.collectAsState()
+    val audioLevel by viewModel.audioLevel.collectAsState()
     val expandedMessageIds by viewModel.expandedMessageIds.collectAsState()
     val cuiAnnouncement by viewModel.cuiAnnouncement.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
 
     val uiLanguage by viewModel.uiLanguage.collectAsState()
     val strings = com.example.ui.localization.LocaleStrings.get(uiLanguage)
-
+    val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val lazyListState = rememberLazyListState()
     val focusManager = LocalFocusManager.current
 
     var textInput by remember { mutableStateOf("") }
+    var isPressingMic by remember { mutableStateOf(false) }
+    var isDragToCancel by remember { mutableStateOf(false) }
 
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            viewModel.startListening()
+        } else {
+            Toast.makeText(
+                context,
+                if (uiLanguage == "zh") "需要麦克风权限以使用语音功能" else "Microphone permission required for voice recording",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
     // Scroll to bottom when new messages arrive
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
@@ -312,7 +365,7 @@ fun ChatScreen(viewModel: MainViewModel) {
                                 shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomEnd = 16.dp)
                             ) {
                                  Text(
-                                    text = strings.thinking,
+                                    text = viewModel.preferences.characterName +" "+ strings.thinking,
                                     color = Color(0xFF94A3B8),
                                     fontSize = 14.sp,
                                     modifier = Modifier.padding(12.dp)
@@ -322,8 +375,6 @@ fun ChatScreen(viewModel: MainViewModel) {
                     }
                 }
             }
-
-            // --- Error banner if network node failed ---
             if (errorMessage != null) {
                 Card(
                     modifier = Modifier
@@ -368,10 +419,46 @@ fun ChatScreen(viewModel: MainViewModel) {
                     // --- Voice/Mic input triggers ---
                     Box(
                         contentAlignment = Alignment.Center,
-                        modifier = Modifier.size(56.dp)
+                        modifier = Modifier
+                            .size(56.dp)
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val hasPermission = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.RECORD_AUDIO
+                                    ) == PackageManager.PERMISSION_GRANTED
+
+                                    if (!hasPermission) {
+                                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        return@awaitEachGesture
+                                    }
+
+                                    isPressingMic = true
+                                    isDragToCancel = false
+                                    viewModel.startListening()
+
+                                    val startY = down.position.y
+                                    do {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull()
+                                        if (change != null) {
+                                            val offsetY = change.position.y - startY
+                                            isDragToCancel = offsetY < -100f
+                                        }
+                                    } while (event.changes.any { it.pressed })
+
+                                    isPressingMic = false
+                                    if (isDragToCancel) {
+                                        viewModel.cancelListening()
+                                    } else {
+                                        viewModel.stopListening()
+                                    }
+                                    isDragToCancel = false
+                                }
+                            }
                     ) {
-                        // Pulse circle background when active
-                        val isListening = sttState == SpeechManager.SttState.LISTENING
+                        val isListening = sttState == SpeechManager.SttState.LISTENING || isPressingMic
                         val pulseScale by animateFloatAsState(
                             targetValue = if (isListening) 1.3f else 1.0f,
                             animationSpec = infiniteRepeatable(
@@ -386,45 +473,41 @@ fun ChatScreen(viewModel: MainViewModel) {
                                     .fillMaxSize()
                                     .scale(pulseScale)
                                     .clip(CircleShape)
-                                    .background(Color(0xFFEF4444).copy(alpha = 0.2f))
+                                    .background(
+                                        if (isDragToCancel) Color(0xFFEF4444).copy(alpha = 0.4f)
+                                        else Color(0xFF10B981).copy(alpha = 0.3f)
+                                    )
                             )
                         }
 
-                        IconButton(
-                            onClick = {
-                                if (isListening) {
-                                    viewModel.stopListening()
-                                } else {
-                                    viewModel.startListening()
-                                }
-                            },
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    when (sttState) {
-                                        SpeechManager.SttState.LISTENING -> Color(0xFFEF4444) // Red listening
-                                        SpeechManager.SttState.PROCESSING -> Color(0xFFF59E0B) // Amber processing
-                                        else -> Color(0xFF3B82F6) // Slate blue
+                                    when {
+                                        isDragToCancel -> Color(0xFFEF4444)
+                                        isListening -> Color(0xFF10B981)
+                                        sttState == SpeechManager.SttState.PROCESSING -> Color(0xFFF59E0B)
+                                        else -> Color(0xFF3B82F6)
                                     }
                                 )
                                 .testTag("record_audio_button")
                         ) {
                             Icon(
-                                imageVector = when (sttState) {
-                                    SpeechManager.SttState.LISTENING -> Icons.Default.Stop
-                                    SpeechManager.SttState.PROCESSING -> Icons.Default.HourglassEmpty
+                                imageVector = when {
+                                    isDragToCancel -> Icons.Default.Delete
+                                    sttState == SpeechManager.SttState.PROCESSING -> Icons.Default.HourglassEmpty
                                     else -> Icons.Default.Mic
                                 },
-                                 contentDescription = strings.voiceInput,
+                                contentDescription = strings.voiceInput,
                                 tint = Color.White
                             )
                         }
                     }
 
                     Spacer(modifier = Modifier.width(8.dp))
-
-                    // --- Text input box ---
                     TextField(
                         value = textInput,
                         onValueChange = { textInput = it },
@@ -447,15 +530,17 @@ fun ChatScreen(viewModel: MainViewModel) {
                             unfocusedContainerColor = Color.Transparent,
                             disabledContainerColor = Color.Transparent,
                             focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent
+                            unfocusedIndicatorColor = Color.Transparent,
+
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            disabledTextColor = Color.Gray,
                         ),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("chat_input_field"),
                         singleLine = true
                     )
-
-                    // --- Send message button ---
                     IconButton(
                         onClick = {
                             if (textInput.trim().isNotEmpty()) {
@@ -473,7 +558,7 @@ fun ChatScreen(viewModel: MainViewModel) {
                             )
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Send,
+                            imageVector = Icons.AutoMirrored.Filled.Send,
                             contentDescription = strings.send,
                             tint = if (textInput.trim().isNotEmpty()) Color.White else Color(0xFF475569)
                         )
@@ -481,8 +566,57 @@ fun ChatScreen(viewModel: MainViewModel) {
                 }
             }
         }
-
-        // --- Animated CUI configuration updates banner ---
+        // --- Floating Voice Recording Modal Overlay ---
+        if (isPressingMic || sttState == SpeechManager.SttState.LISTENING) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.6f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isDragToCancel) Color(0xFF7F1D1D) else Color(0xFF1E293B)
+                    ),
+                    shape = RoundedCornerShape(24.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 16.dp),
+                    modifier = Modifier
+                        .padding(32.dp)
+                        .width(220.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(CircleShape)
+                                .background(if (isDragToCancel) Color(0xFFEF4444) else Color(0xFF10B981)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isDragToCancel) Icons.Default.Delete else Icons.Default.Mic,
+                                contentDescription = "Recording",
+                                tint = Color.White,
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(16.dp))
+                        VoiceWaveVisualizer(audioLevel = audioLevel, isCancel = isDragToCancel)
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = if (isDragToCancel) strings.releaseToCancel else strings.slideUpToCancel,
+                            color = if (isDragToCancel) Color(0xFFFCA5A5) else Color(0xFF94A3B8),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        }
         AnimatedVisibility(
             visible = cuiAnnouncement != null,
             enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),

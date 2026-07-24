@@ -1,10 +1,7 @@
 package com.example.data.api
-
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import okhttp3.OkHttpClient
-import okhttp3.RequestBody
-import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
@@ -12,7 +9,6 @@ import retrofit2.http.*
 import java.util.concurrent.TimeUnit
 
 // --- Gemini Models ---
-
 @JsonClass(generateAdapter = true)
 data class GeminiRequest(
     @Json(name = "contents") val contents: List<GeminiContent>,
@@ -79,9 +75,19 @@ data class GeminiResponse(
 data class GeminiCandidate(
     @Json(name = "content") val content: GeminiContent? = null
 )
+// Ollama Models
+@JsonClass(generateAdapter = true)
+data class OllamaRequest(
+    @Json(name = "model") val model: String,
+    @Json(name = "messages") val messages: List<OpenAiMessage>,
+    @Json(name = "stream") val stream: Boolean? = false,
+)
 
-
-// --- OpenAI / Ollama Models ---
+@JsonClass(generateAdapter = true)
+data class OllamaResponse(
+    @Json(name = "message") val message: OpenAiMessage? = null
+)
+// --- OpenAI  ---
 
 @JsonClass(generateAdapter = true)
 data class OpenAiRequest(
@@ -113,28 +119,41 @@ data class OpenAiChoice(
 @JsonClass(generateAdapter = true)
 data class AnthropicRequest(
     @Json(name = "model") val model: String,
-    @Json(name = "max_tokens") val maxTokens: Int = 1024,
-    @Json(name = "system") val system: String? = null,
+    @Json(name = "max_tokens") val maxTokens: Int = 6000,
     @Json(name = "messages") val messages: List<AnthropicMessage>,
-    @Json(name = "temperature") val temperature: Float? = null
+    @Json(name = "system") val system: String? = null,
+    @Json(name = "temperature") val temperature: Float? = null,
+    @Json(name = "stream") val stream: Boolean? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class AnthropicMessage(
     @Json(name = "role") val role: String, // "user", "assistant"
-    @Json(name = "content") val content: String
+    @Json(name = "content") val content: String // 如果只传纯文本，写 String 是最简便的
 )
 
 @JsonClass(generateAdapter = true)
 data class AnthropicResponse(
     @Json(name = "id") val id: String? = null,
-    @Json(name = "content") val content: List<AnthropicContent>? = null
+    @Json(name = "type") val type: String? = null,
+    @Json(name = "role") val role: String? = null,
+    @Json(name = "model") val model: String? = null,
+    @Json(name = "content") val content: List<AnthropicContent>? = null,
+    @Json(name = "stop_reason") val stopReason: String? = null,
+    @Json(name = "usage") val usage: AnthropicUsage? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class AnthropicContent(
-    @Json(name = "type") val type: String? = null,
-    @Json(name = "text") val text: String? = null
+    @Json(name = "type") val type: String? = null, // "text", "thinking", 等
+    @Json(name = "text") val text: String? = null,
+    @Json(name = "thinking") val thinking: String? = null // 兼容思考模型的返回字段
+)
+
+@JsonClass(generateAdapter = true)
+data class AnthropicUsage(
+    @Json(name = "input_tokens") val inputTokens: Int? = null,
+    @Json(name = "output_tokens") val outputTokens: Int? = null
 )
 
 
@@ -148,22 +167,13 @@ interface UniversalApi {
         @Body request: GeminiRequest
     ): Response<GeminiResponse>
 
-    // OpenAI
+    // Ollama
     @POST
-    suspend fun generateOpenAiContent(
+    suspend fun generateOllamaContent(
         @Url url: String,
-        @Header("Authorization") authHeader: String,
-        @Body request: OpenAiRequest
-    ): Response<OpenAiResponse>
-
-    // Anthropic
-    @POST
-    suspend fun generateAnthropicContent(
-        @Url url: String,
-        @Header("x-api-key") apiKey: String,
-        @Header("anthropic-version") version: String = "2023-06-01",
-        @Body request: AnthropicRequest
-    ): Response<AnthropicResponse>
+        @Header("Authorization") authHeader: String?,
+        @Body request: OllamaRequest
+    ): Response<OllamaResponse>
 }
 
 
