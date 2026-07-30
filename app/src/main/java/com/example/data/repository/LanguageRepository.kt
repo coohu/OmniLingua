@@ -22,6 +22,8 @@ import com.anthropic.models.messages.Message as AnthropicResponseMessage
 import com.anthropic.client.AnthropicClient
 import com.anthropic.client.okhttp.AnthropicOkHttpClient
 import com.anthropic.models.messages.MessageCreateParams
+import com.example.data.service.DefaultRecognitionService
+import com.example.data.service.RecognitionService
 
 data class LlmResult(
     val replyText: String,
@@ -39,6 +41,7 @@ class LanguageRepository(
     private val reportDao: ReportDao
 ) {
     private val prefs = AppPreferences(context)
+    val recognitionService: RecognitionService = DefaultRecognitionService(prefs)
 
     // Temporarily cached active configuration (in-memory only, resets on app restart)
     @Volatile
@@ -105,8 +108,9 @@ class LanguageRepository(
             [Corrections]: (Optional) If the user's previous message had grammatical, spelling, or phrasing mistakes, point them out gently here. Format: "Incorrect phrase" -> "Correct phrase" (Explanation).
             [Flashcard]: (Optional) Identify 1-2 useful new vocabulary words from this exchange. Format: "word | definition | translation | example sentence".
 
-            Additionally, you support CUI (Conversational User Interface) commands. If the user explicitly asks to change language, difficulty, or save/exit, output one of these commands on a separate line below "---":
-            [COMMAND_SWITCH_LANGUAGE: TargetLanguage] (e.g., Japanese, English, French, Spanish)
+            Additionally, you support CUI (Conversational User Interface) commands. If the user explicitly asks to change practice language (e.g., "我现在想练习日语", "switch practice language to Japanese"), difficulty, or save/exit:
+            - To change practice language, output: [COMMAND_SWITCH_LANGUAGE: TargetLanguage] (e.g., Japanese, English, French, Spanish, Chinese)
+            - Warmly confirm the language switch in your clean reply (e.g., "切换练习语言到日语成功" / "Switch practice language to Japanese successful").
             [COMMAND_ADJUST_DIFFICULTY: Level] (e.g., Beginner, Intermediate, Advanced)
             [COMMAND_SAVE_SESSION: SessionTitle]
         """.trimIndent()
@@ -502,8 +506,13 @@ class LanguageRepository(
                             }
                         }
                     }
-                    trimmed.startsWith("[COMMAND_SWITCH_LANGUAGE:") -> {
-                        commandLanguage = trimmed.substringAfter("[COMMAND_SWITCH_LANGUAGE:").substringBefore("]").trim()
+                    trimmed.startsWith("[COMMAND_SWITCH_LANGUAGE:") || trimmed.startsWith("[COMMAND:LANGUAGE=") || trimmed.startsWith("[COMMAND_LANGUAGE:") -> {
+                        val rawLang = when {
+                            trimmed.startsWith("[COMMAND_SWITCH_LANGUAGE:") -> trimmed.substringAfter("[COMMAND_SWITCH_LANGUAGE:").substringBefore("]").trim()
+                            trimmed.startsWith("[COMMAND:LANGUAGE=") -> trimmed.substringAfter("[COMMAND:LANGUAGE=").substringBefore("]").trim()
+                            else -> trimmed.substringAfter("[COMMAND_LANGUAGE:").substringBefore("]").trim()
+                        }
+                        commandLanguage = com.example.data.service.normalizeLanguage(rawLang)
                     }
                     trimmed.startsWith("[COMMAND_ADJUST_DIFFICULTY:") -> {
                         commandDifficulty = trimmed.substringAfter("[COMMAND_ADJUST_DIFFICULTY:").substringBefore("]").trim()

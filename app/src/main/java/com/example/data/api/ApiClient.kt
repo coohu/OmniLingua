@@ -16,16 +16,21 @@ data class GeminiRequest(
     @Json(name = "tools") val tools: List<GeminiTool>? = null,
     @Json(name = "systemInstruction") val systemInstruction: GeminiContent? = null
 )
-
 @JsonClass(generateAdapter = true)
 data class GeminiContent(
     @Json(name = "role") val role: String? = null,
     @Json(name = "parts") val parts: List<GeminiPart>
 )
+@JsonClass(generateAdapter = true)
+data class GeminiInlineData(
+    @Json(name = "mimeType") val mimeType: String,
+    @Json(name = "data") val data: String
+)
 
 @JsonClass(generateAdapter = true)
 data class GeminiPart(
     @Json(name = "text") val text: String? = null,
+    @Json(name = "inlineData") val inlineData: GeminiInlineData? = null,
     @Json(name = "functionCall") val functionCall: GeminiFunctionCall? = null
 )
 
@@ -156,7 +161,11 @@ data class AnthropicUsage(
     @Json(name = "output_tokens") val outputTokens: Int? = null
 )
 
-
+// --- Audio Transcription Response ---
+@JsonClass(generateAdapter = true)
+data class OpenAiTranscriptionResponse(
+    @Json(name = "text") val text: String? = null
+)
 // --- API Services ---
 
 interface UniversalApi {

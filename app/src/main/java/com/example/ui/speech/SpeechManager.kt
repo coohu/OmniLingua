@@ -2,6 +2,10 @@ package com.example.ui.speech
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -11,8 +15,11 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import androidx.core.content.ContextCompat
+import com.example.data.service.RecognitionService
+import kotlinx.coroutines.*
+import java.io.ByteArrayOutputStream
 import java.util.Locale
-import kotlin.math.max
 
 class SpeechManager(
     private val context: Context,
@@ -20,7 +27,8 @@ class SpeechManager(
     private val onTtsSpeakingFinished: () -> Unit,
     private val onSttSpeechRecognized: (String) -> Unit,
     private val onSttStateChanged: (SttState) -> Unit,
-    private val onAudioLevelChanged: ((Float) -> Unit)? = null
+    private val onAudioLevelChanged: ((Float) -> Unit)? = null,
+    private val recognitionService: RecognitionService? = null
 ) : TextToSpeech.OnInitListener {
 
     enum class SttState {
@@ -34,22 +42,29 @@ class SpeechManager(
 
     private var isCancelled = false
     private var isUsingFallback = false
-    private var fallbackStartTime: Long = 0
     private var currentLanguageName: String = "English"
     private val handler = Handler(Looper.getMainLooper())
     private var amplitudeRunnable: Runnable? = null
+
+    private val scope = CoroutineScope(Dispatchers.Main + Job())
+
+    // AudioRecord parameters for PCM 16-bit 16kHz Mono
+    private var audioRecord: AudioRecord? = null
+    @Volatile private var isRecordingAudio = false
+    private var pcmOutputStream: ByteArrayOutputStream? = null
+    private var recordingThread: Thread? = null
 
     init {
         // Initialize Text To Speech
         tts = TextToSpeech(context, this)
 
-        // Initialize Speech Recognizer safely
+        // Initialize Android System Speech Recognizer safely as backup
         try {
             if (SpeechRecognizer.isRecognitionAvailable(context)) {
                 speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context)
                 setupSpeechRecognizer()
             } else {
-                Log.w("SpeechManager", "Speech recognition is NOT available on this device.")
+                Log.w("SpeechManager", "System SpeechRecognizer is NOT available on this device.")
             }
         } catch (e: Exception) {
             Log.e("SpeechManager", "Failed to create SpeechRecognizer: ${e.message}")
@@ -67,8 +82,7 @@ class SpeechManager(
             override fun onBeginningOfSpeech() {}
 
             override fun onRmsChanged(rmsdB: Float) {
-                if (!isCancelled && !isUsingFallback) {
-                    // Convert rmsdB (typically -2 to 10+) to 0f..1f range
+                if (!isCancelled && !isRecordingAudio) {
                     val normalized = ((rmsdB + 2f) / 12f).coerceIn(0.1f, 1.0f)
                     onAudioLevelChanged?.invoke(normalized)
                 }
@@ -83,12 +97,11 @@ class SpeechManager(
             }
 
             override fun onError(error: Int) {
-                Log.e("SpeechManager", "SpeechRecognizer error code: $error")
+                Log.e("SpeechManager", "Android SpeechRecognizer error code: $error")
                 if (isCancelled) {
                     onSttStateChanged(SttState.IDLE)
                     return
                 }
-                // Switch to fallback recognition if native recognizer fails
                 handleFallbackRecognition()
             }
 
@@ -116,6 +129,118 @@ class SpeechManager(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
         }
+    }
+
+    private fun startRecordingAudio() {
+        val sampleRate = 16000
+        val channelConfig = AudioFormat.CHANNEL_IN_MONO
+        val audioFormat = AudioFormat.ENCODING_PCM_16BIT
+        val minBufferSize = AudioRecord.getMinBufferSize(sampleRate, channelConfig, audioFormat)
+        val bufferSize = maxOf(minBufferSize, 4096)
+
+        try {
+            if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                audioRecord = AudioRecord(
+                    MediaRecorder.AudioSource.MIC,
+                    sampleRate,
+                    channelConfig,
+                    audioFormat,
+                    bufferSize
+                )
+                if (audioRecord?.state == AudioRecord.STATE_INITIALIZED) {
+                    audioRecord?.startRecording()
+                    isRecordingAudio = true
+                    pcmOutputStream = ByteArrayOutputStream()
+
+                    recordingThread = Thread {
+                        val buffer = ByteArray(bufferSize)
+                        while (isRecordingAudio && !Thread.currentThread().isInterrupted) {
+                            val read = audioRecord?.read(buffer, 0, buffer.size) ?: 0
+                            if (read > 0) {
+                                pcmOutputStream?.write(buffer, 0, read)
+
+                                var sum = 0.0
+                                var samplesCount = 0
+                                var i = 0
+                                while (i < read - 1) {
+                                    val sample = (buffer[i].toInt() and 0xFF) or (buffer[i + 1].toInt() shl 8)
+                                    val shortSample = sample.toShort()
+                                    sum += (shortSample * shortSample).toDouble()
+                                    samplesCount++
+                                    i += 2
+                                }
+                                if (samplesCount > 0) {
+                                    val rms = Math.sqrt(sum / samplesCount)
+                                    val level = (rms / 8000.0).coerceIn(0.1, 1.0).toFloat()
+                                    handler.post { onAudioLevelChanged?.invoke(level) }
+                                }
+                            }
+                        }
+                    }.apply { start() }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("SpeechManager", "Failed to start AudioRecord: ${e.message}")
+        }
+    }
+
+    private fun stopRecordingAudio(): ByteArray? {
+        isRecordingAudio = false
+        try {
+            recordingThread?.interrupt()
+            recordingThread = null
+            audioRecord?.stop()
+            audioRecord?.release()
+            audioRecord = null
+        } catch (e: Exception) {
+            Log.e("SpeechManager", "Error stopping AudioRecord: ${e.message}")
+        }
+        val pcmBytes = pcmOutputStream?.toByteArray()
+        pcmOutputStream = null
+        return if (pcmBytes != null && pcmBytes.isNotEmpty()) pcmToWav(pcmBytes) else null
+    }
+
+    private fun pcmToWav(pcmData: ByteArray, sampleRate: Int = 16000, channels: Int = 1, bitsPerSample: Int = 16): ByteArray {
+        val byteRate = sampleRate * channels * bitsPerSample / 8
+        val blockAlign = channels * bitsPerSample / 8
+        val dataSize = pcmData.size
+        val chunkSize = 36 + dataSize
+        val out = ByteArrayOutputStream()
+
+        out.write(byteArrayOf('R'.code.toByte(), 'I'.code.toByte(), 'F'.code.toByte(), 'F'.code.toByte()))
+        out.write(intToByteArrayLittleEndian(chunkSize))
+        out.write(byteArrayOf('W'.code.toByte(), 'A'.code.toByte(), 'V'.code.toByte(), 'E'.code.toByte()))
+
+        out.write(byteArrayOf('f'.code.toByte(), 'm'.code.toByte(), 't'.code.toByte(), ' '.code.toByte()))
+        out.write(intToByteArrayLittleEndian(16))
+        out.write(shortToByteArrayLittleEndian(1.toShort()))
+        out.write(shortToByteArrayLittleEndian(channels.toShort()))
+        out.write(intToByteArrayLittleEndian(sampleRate))
+        out.write(intToByteArrayLittleEndian(byteRate))
+        out.write(shortToByteArrayLittleEndian(blockAlign.toShort()))
+        out.write(shortToByteArrayLittleEndian(bitsPerSample.toShort()))
+
+        out.write(byteArrayOf('d'.code.toByte(), 'a'.code.toByte(), 't'.code.toByte(), 'a'.code.toByte()))
+        out.write(intToByteArrayLittleEndian(dataSize))
+        out.write(pcmData)
+
+        return out.toByteArray()
+    }
+
+    private fun intToByteArrayLittleEndian(value: Int): ByteArray {
+        return byteArrayOf(
+            (value and 0xFF).toByte(),
+            ((value shr 8) and 0xFF).toByte(),
+            ((value shr 16) and 0xFF).toByte(),
+            ((value shr 24) and 0xFF).toByte()
+        )
+    }
+
+    private fun shortToByteArrayLittleEndian(value: Short): ByteArray {
+        return byteArrayOf(
+            (value.toInt() and 0xFF).toByte(),
+            ((value.toInt() shr 8) and 0xFF).toByte()
+        )
     }
 
     override fun onInit(status: Int) {
@@ -187,6 +312,7 @@ class SpeechManager(
         }
 
         startAmplitudeSimulation()
+        startRecordingAudio()
 
         if (speechRecognizer != null && recognizerIntent != null) {
             recognizerIntent?.putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeString)
@@ -199,9 +325,6 @@ class SpeechManager(
             }
         }
 
-        // Fallback if native recognizer is not available
-        isUsingFallback = true
-        fallbackStartTime = System.currentTimeMillis()
         onSttStateChanged(SttState.LISTENING)
     }
 
@@ -209,8 +332,10 @@ class SpeechManager(
         stopAmplitudeSimulation()
         amplitudeRunnable = object : Runnable {
             override fun run() {
-                val level = (0.2f + Math.random().toFloat() * 0.7f)
-                onAudioLevelChanged?.invoke(level)
+                if (!isRecordingAudio) {
+                    val level = (0.2f + Math.random().toFloat() * 0.7f)
+                    onAudioLevelChanged?.invoke(level)
+                }
                 handler.postDelayed(this, 120)
             }
         }
@@ -225,26 +350,43 @@ class SpeechManager(
     fun stopListening() {
         stopAmplitudeSimulation()
         if (isCancelled) {
+            stopRecordingAudio()
+            try { speechRecognizer?.stopListening() } catch (e: Exception) {}
             onSttStateChanged(SttState.IDLE)
             return
         }
 
-        if (isUsingFallback) {
-            handleFallbackRecognition()
-        } else {
-            onSttStateChanged(SttState.PROCESSING)
-            try {
-                speechRecognizer?.stopListening()
-            } catch (e: Exception) {
-                Log.e("SpeechManager", "Stop listening error: ${e.message}")
-                handleFallbackRecognition()
+        onSttStateChanged(SttState.PROCESSING)
+        val wavBytes = stopRecordingAudio()
+        try { speechRecognizer?.stopListening() } catch (e: Exception) {}
+
+        if (wavBytes != null && recognitionService != null) {
+            scope.launch {
+                val result = recognitionService.recognizeAudio(wavBytes, currentLanguageName, "audio/wav")
+                withContext(Dispatchers.Main) {
+                    if (!isCancelled) {
+                        if (!result.isFallbackUsed && result.text.isNotBlank()) {
+                            Log.d("SpeechManager", "RecognitionService succeeded via ${result.provider} (${result.modelUsed}): ${result.text}")
+                            onSttSpeechRecognized(result.text)
+                            onSttStateChanged(SttState.IDLE)
+                        } else {
+                            Log.w("SpeechManager", "RecognitionService fallback triggered (${result.error}). Using system SpeechRecognizer fallback.")
+                            handleFallbackRecognition()
+                        }
+                    } else {
+                        onSttStateChanged(SttState.IDLE)
+                    }
+                }
             }
+        } else {
+            handleFallbackRecognition()
         }
     }
 
     fun cancelListening() {
         isCancelled = true
         stopAmplitudeSimulation()
+        stopRecordingAudio()
         try {
             speechRecognizer?.cancel()
         } catch (e: Exception) {
@@ -307,6 +449,8 @@ class SpeechManager(
 
     fun destroy() {
         stopAmplitudeSimulation()
+        stopRecordingAudio()
+        scope.cancel()
         try {
             tts?.stop()
             tts?.shutdown()

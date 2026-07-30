@@ -107,7 +107,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             },
             onSttStateChanged = { state -> _sttState.value = state },
-            onAudioLevelChanged = { level -> _audioLevel.value = level }
+            onAudioLevelChanged = { level -> _audioLevel.value = level },
+            recognitionService = repository.recognitionService
         )
 
         // Load the most recent session or create a default one
@@ -236,7 +237,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // Find active session
             val session = database.sessionDao().getSessionById(sessionId)
             _activeSession.value = session
-
+            session?.targetLanguage?.let { lang ->
+                repository.recognitionService.targetLanguage = lang
+            }
             // Load session messages
             repository.getMessagesForSession(sessionId).collect { msgList ->
                 _messages.value = msgList
@@ -318,10 +321,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             var actualDifficulty = _activeSession.value?.difficultyLevel ?: "Beginner"
             var cuiAnnounced = false
             var announcementParts = mutableListOf<String>()
+            val targetCmdLang = parsed.commandLanguage ?: detectLanguageFromUserIntent(userText)
 
-            if (parsed.commandLanguage != null && parsed.commandLanguage != actualLanguage) {
-                actualLanguage = parsed.commandLanguage
-                announcementParts.add("🌐 Language switched to $actualLanguage")
+            if (targetCmdLang != null && targetCmdLang != actualLanguage) {
+                actualLanguage = targetCmdLang
+                repository.recognitionService.targetLanguage = actualLanguage
+                val annMsg = if (_uiLanguage.value.equals("zh", ignoreCase = true)) {
+                    "🌐 切换练习语言到${actualLanguage}成功"
+                } else {
+                    "🌐 Switch practice language to $actualLanguage successful"
+                }
+                announcementParts.add(annMsg)
                 cuiAnnounced = true
             }
 
@@ -447,6 +457,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 mastered = newBox == 5
             )
             repository.addFlashcard(updated)
+        }
+    }
+
+    private fun detectLanguageFromUserIntent(text: String): String? {
+        val lower = text.lowercase()
+        val containsSwitchKeyword = lower.contains("练习") || lower.contains("切换") || lower.contains("想学") ||
+                lower.contains("switch") || lower.contains("practice") || lower.contains("change to") || lower.contains("learn")
+        if (!containsSwitchKeyword) return null
+        return when {
+            lower.contains("日语") || lower.contains("japanese") || lower.contains("日文") || lower.contains("日本语") -> "Japanese"
+            lower.contains("英语") || lower.contains("english") || lower.contains("英文") -> "English"
+            lower.contains("法语") || lower.contains("french") || lower.contains("法文") -> "French"
+            lower.contains("西班牙语") || lower.contains("spanish") || lower.contains("西班牙文") -> "Spanish"
+            lower.contains("德语") || lower.contains("german") || lower.contains("德文") -> "German"
+            lower.contains("中文") || lower.contains("chinese") || lower.contains("普通话") -> "Chinese"
+            lower.contains("韩语") || lower.contains("korean") || lower.contains("韩文") || lower.contains("韩国语") -> "Korean"
+            lower.contains("俄语") || lower.contains("russian") || lower.contains("俄文") -> "Russian"
+            lower.contains("意大利语") || lower.contains("italian") || lower.contains("意大利文") -> "Italian"
+            else -> null
         }
     }
 
