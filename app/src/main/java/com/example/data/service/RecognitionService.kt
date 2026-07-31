@@ -90,6 +90,18 @@ class DefaultRecognitionService(
         mimeType: String
     ): RecognitionResult = withContext(Dispatchers.IO) {
         val effectiveLang = normalizeLanguage(if (language != "English") language else targetLanguage)
+
+        if (!prefs.asrSwitch) {
+            Log.d(TAG, "asrSwitch is disabled. Using Android system speech recognizer.")
+            return@withContext RecognitionResult(
+                text = "",
+                provider = "system",
+                modelUsed = "AndroidSpeechRecognizer",
+                isFallbackUsed = true,
+                error = "User model ASR disabled by preference"
+            )
+        }
+
         val nodes = prefs.getLlmNodes()
         if (nodes.isEmpty()) {
             Log.w(TAG, "No LLM nodes configured for speech recognition. Triggering Android system fallback.")

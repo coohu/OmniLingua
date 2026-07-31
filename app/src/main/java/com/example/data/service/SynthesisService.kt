@@ -66,6 +66,16 @@ class DefaultSynthesisService(
         speed: Float,
         pitch: Float
     ): SynthesisResult = withContext(Dispatchers.IO) {
+        if (!prefs.ttsSwitch) {
+            Log.d(TAG, "ttsSwitch is disabled. Using Android system TextToSpeech.")
+            return@withContext SynthesisResult(
+                provider = "system",
+                modelUsed = "AndroidTextToSpeech",
+                isFallbackUsed = true,
+                error = "User model TTS disabled by preference"
+            )
+        }
+
         val nodes = prefs.getLlmNodes()
         if (nodes.isEmpty()) {
             Log.w(TAG, "No LLM nodes configured for speech synthesis. Falling back to Android system TextToSpeech.")
