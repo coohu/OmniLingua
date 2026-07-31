@@ -28,15 +28,15 @@ class AppPreferences(context: Context) {
         private const val DEFAULT_OPENAI_URL = "https://openrouter.ai/api/v1"
         private const val CHARACTER_NAME = "character_name"
         private const val CHARACTER_DESC = "character_desc"
-        private const val DEFAULT_CHARACTER_DESC = """
-        """
         private const val KEY_LLM_NODES_JSON = "llm_nodes_json_v2"
+        private const val KEY_ASR_SWITCH = "asr_switch"
+        private const val KEY_TTS_SWITCH = "tts_switch"
     }
     var characterName: String
         get() = prefs.getString(CHARACTER_NAME, "Alice")?: "Alice"
         set(value) = prefs.edit { putString(CHARACTER_NAME,value) }
     var characterDesc: String
-        get() = prefs.getString(CHARACTER_DESC,DEFAULT_CHARACTER_DESC)?: DEFAULT_CHARACTER_DESC
+        get() = prefs.getString(CHARACTER_DESC,"")?: ""
         set(value) = prefs.edit { putString(CHARACTER_DESC,value)}
     var googleApiKey: String
         get() = prefs.getString(KEY_GOOGLE_KEY, "") ?: ""
@@ -88,7 +88,12 @@ class AppPreferences(context: Context) {
     var uiLanguage: String
         get() = prefs.getString(KEY_UI_LANGUAGE, "en") ?: "en"
         set(value) = prefs.edit { putString(KEY_UI_LANGUAGE, value) }
-
+    var asrSwitch: Boolean
+        get() = prefs.getBoolean(KEY_ASR_SWITCH, false)
+        set(value) = prefs.edit { putBoolean(KEY_ASR_SWITCH, value) }
+    var ttsSwitch: Boolean
+        get() = prefs.getBoolean(KEY_TTS_SWITCH, false)
+        set(value) = prefs.edit { putBoolean(KEY_TTS_SWITCH, value) }
     fun getEffectiveGoogleApiKey(): String {
         val key = googleApiKey
         return if (key.isNotEmpty()) key else BuildConfig.GEMINI_API_KEY

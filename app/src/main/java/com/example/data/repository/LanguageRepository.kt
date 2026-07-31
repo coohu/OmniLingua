@@ -23,7 +23,9 @@ import com.anthropic.client.AnthropicClient
 import com.anthropic.client.okhttp.AnthropicOkHttpClient
 import com.anthropic.models.messages.MessageCreateParams
 import com.example.data.service.DefaultRecognitionService
+import com.example.data.service.DefaultSynthesisService
 import com.example.data.service.RecognitionService
+import com.example.data.service.SynthesisService
 
 data class LlmResult(
     val replyText: String,
@@ -42,7 +44,7 @@ class LanguageRepository(
 ) {
     private val prefs = AppPreferences(context)
     val recognitionService: RecognitionService = DefaultRecognitionService(prefs)
-
+    val synthesisService: SynthesisService = DefaultSynthesisService(prefs)
     // Temporarily cached active configuration (in-memory only, resets on app restart)
     @Volatile
     private var activeConfigNodeId: String? = null

@@ -101,6 +101,10 @@ object LocaleStrings {
         val beginBtn: String
         val sessionHistoryLogs: String
         val practicePrefix: String
+        val asrEnabled: String
+        val ttsEnabled: String
+        val defaultAsrDesc: String
+        val defaultTtsDesc: String
     }
 
     private val english = object : Dictionary {
@@ -197,6 +201,10 @@ object LocaleStrings {
         override val beginBtn = "Begin Lab Dialogue"
         override val sessionHistoryLogs = "Session History logs"
         override val practicePrefix = "Practice"
+        override val asrEnabled = "Enable ASR Model"
+        override val ttsEnabled = "Enable TTS Model"
+        override val defaultAsrDesc = "Disabled will use system's built-in speech recognition."
+        override val defaultTtsDesc = "Disabled will use system's built-in text to speech."
     }
 
     private val chinese = object : Dictionary {
@@ -293,6 +301,10 @@ object LocaleStrings {
         override val beginBtn = "开始实验室对话"
         override val sessionHistoryLogs = "会话历史记录"
         override val practicePrefix = "练习"
+        override val asrEnabled = "启用语音识别模型"
+        override val ttsEnabled = "启用TTS模型"
+        override val defaultAsrDesc = "关闭使用系统自带语音识别"
+        override val defaultTtsDesc = "关闭使用系统自带TTS"
     }
 
     fun get(lang: String): Dictionary {

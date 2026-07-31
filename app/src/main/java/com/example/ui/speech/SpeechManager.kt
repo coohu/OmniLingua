@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
+import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Bundle
 import android.os.Handler
@@ -16,6 +17,8 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.example.data.service.SynthesisService
+import java.io.File
 import com.example.data.service.RecognitionService
 import kotlinx.coroutines.*
 import java.io.ByteArrayOutputStream
@@ -28,7 +31,8 @@ class SpeechManager(
     private val onSttSpeechRecognized: (String) -> Unit,
     private val onSttStateChanged: (SttState) -> Unit,
     private val onAudioLevelChanged: ((Float) -> Unit)? = null,
-    private val recognitionService: RecognitionService? = null
+    private val recognitionService: RecognitionService? = null,
+    private val synthesisService: SynthesisService? = null
 ) : TextToSpeech.OnInitListener {
 
     enum class SttState {
@@ -53,7 +57,7 @@ class SpeechManager(
     @Volatile private var isRecordingAudio = false
     private var pcmOutputStream: ByteArrayOutputStream? = null
     private var recordingThread: Thread? = null
-
+    private var mediaPlayer: MediaPlayer? = null
     init {
         // Initialize Text To Speech
         tts = TextToSpeech(context, this)
@@ -267,6 +271,61 @@ class SpeechManager(
     }
 
     fun speak(text: String, languageName: String, speed: Float = 1.0f, pitch: Float = 1.0f) {
+        stopSpeaking()
+
+        if (synthesisService != null) {
+            scope.launch {
+                val result = synthesisService.synthesizeSpeech(text, languageName, speed, pitch)
+                withContext(Dispatchers.Main) {
+                    if (!result.isFallbackUsed && result.audioBytes != null && result.audioBytes.isNotEmpty()) {
+                        Log.d("SpeechManager", "Speech synthesized successfully via ${result.provider} (${result.modelUsed})")
+                        playAudioBytes(result.audioBytes)
+                    } else {
+                        Log.w("SpeechManager", "SynthesisService fallback triggered (${result.error}). Falling back to Android system TextToSpeech.")
+                        speakWithSystemTts(text, languageName, speed, pitch)
+                    }
+                }
+            }
+        } else {
+            speakWithSystemTts(text, languageName, speed, pitch)
+        }
+    }
+
+    private fun playAudioBytes(bytes: ByteArray) {
+        try {
+            stopSpeaking()
+            val tempFile = File.createTempFile("tts_audio_", ".mp3", context.cacheDir)
+            tempFile.deleteOnExit()
+            tempFile.writeBytes(bytes)
+
+            mediaPlayer = MediaPlayer().apply {
+                setDataSource(tempFile.absolutePath)
+                prepare()
+                setOnPreparedListener {
+                    onTtsSpeakingStarted()
+                    start()
+                }
+                setOnCompletionListener {
+                    onTtsSpeakingFinished()
+                    try { tempFile.delete() } catch (e: Exception) {
+                        Log.e("setOnCompletionListener", ": ${e.message}", e)
+                    }
+                }
+                setOnErrorListener { _, _, _ ->
+                    onTtsSpeakingFinished()
+                    try { tempFile.delete() } catch (e: Exception) {
+                        Log.e("setOnErrorListener", ": ${e.message}", e)
+                    }
+                    true
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("SpeechManager", "Error playing synthesized audio bytes: ${e.message}", e)
+            onTtsSpeakingFinished()
+        }
+    }
+
+    private fun speakWithSystemTts(text: String, languageName: String, speed: Float = 1.0f, pitch: Float = 1.0f) {
         if (!isTtsReady || tts == null) {
             Log.w("SpeechManager", "TTS is not ready.")
             return
@@ -351,14 +410,18 @@ class SpeechManager(
         stopAmplitudeSimulation()
         if (isCancelled) {
             stopRecordingAudio()
-            try { speechRecognizer?.stopListening() } catch (e: Exception) {}
+            try { speechRecognizer?.stopListening() } catch (e: Exception) {
+                Log.e("stopListening", ": ${e.message}")
+            }
             onSttStateChanged(SttState.IDLE)
             return
         }
 
         onSttStateChanged(SttState.PROCESSING)
         val wavBytes = stopRecordingAudio()
-        try { speechRecognizer?.stopListening() } catch (e: Exception) {}
+        try { speechRecognizer?.stopListening() } catch (e: Exception) {
+            Log.e("stopListening", ": ${e.message}")
+        }
 
         if (wavBytes != null && recognitionService != null) {
             scope.launch {

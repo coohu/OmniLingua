@@ -44,6 +44,8 @@ fun SettingsScreen(viewModel: MainViewModel) {
     var showTranslation by remember { mutableStateOf(prefs.showTranslationByDefault) }
     var characterName by remember { mutableStateOf(prefs.characterName) }
     var characterDesc by remember { mutableStateOf(prefs.characterDesc) }
+    var asrSwitch by remember { mutableStateOf(prefs.asrSwitch) }
+    var ttsSwitch by remember { mutableStateOf(prefs.ttsSwitch) }
     val scrollState = rememberScrollState()
 
     Column(
@@ -239,6 +241,36 @@ fun SettingsScreen(viewModel: MainViewModel) {
                         onValueChange = { ttsPitch = it },
                         valueRange = 0.5f..2.0f,
                         colors = SliderDefaults.colors(thumbColor = Color(0xFF3B82F6), activeTrackColor = Color(0xFF3B82F6))
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = strings.asrEnabled, color = Color.White, fontSize = 14.sp)
+                        Text(text = strings.defaultAsrDesc, color = Color(0xFF64748B), fontSize = 11.sp)
+                    }
+                    Switch(
+                        checked = asrSwitch,
+                        onCheckedChange = { asrSwitch = it },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF3B82F6), checkedTrackColor = Color(0xFF2563EB).copy(alpha = 0.5f))
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = strings.ttsEnabled, color = Color.White, fontSize = 14.sp)
+                        Text(text = strings.defaultTtsDesc, color = Color(0xFF64748B), fontSize = 11.sp)
+                    }
+                    Switch(
+                        checked = ttsSwitch,
+                        onCheckedChange = { ttsSwitch = it },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF3B82F6), checkedTrackColor = Color(0xFF2563EB).copy(alpha = 0.5f))
                     )
                 }
                 Row(

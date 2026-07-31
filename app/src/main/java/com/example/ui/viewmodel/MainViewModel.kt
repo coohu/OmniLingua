@@ -108,7 +108,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             },
             onSttStateChanged = { state -> _sttState.value = state },
             onAudioLevelChanged = { level -> _audioLevel.value = level },
-            recognitionService = repository.recognitionService
+            recognitionService = repository.recognitionService,
+            synthesisService = repository.synthesisService
         )
 
         // Load the most recent session or create a default one
@@ -353,6 +354,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             // If CUI command triggered, apply session metadata adjustments and build updated system instruction
             if (cuiAnnounced) {
+                repository.recognitionService.targetLanguage = actualLanguage
                 repository.updateSessionPrompt(sessionId, actualLanguage, actualDifficulty)
                 _cuiAnnouncement.value = announcementParts.joinToString("\n")
                 // Re-sync session state
