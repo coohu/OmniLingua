@@ -65,6 +65,9 @@ class SpeechManager(
     private var pcmOutputStream: ByteArrayOutputStream? = null
     private var recordingThread: Thread? = null
     private var mediaPlayer: MediaPlayer? = null
+    private var simulationAngle = 0.0
+    @Volatile private var lastSystemRmsTime = 0L
+
     init {
         // Initialize Text To Speech
         tts = TextToSpeech(context, this)
@@ -94,6 +97,7 @@ class SpeechManager(
 
             override fun onRmsChanged(rmsdB: Float) {
                 if (!isCancelled && !isRecordingAudio) {
+                    lastSystemRmsTime = System.currentTimeMillis() 
                     val normalized = ((rmsdB + 2f) / 12f).coerceIn(0.1f, 1.0f)
                     onAudioLevelChanged?.invoke(normalized)
                 }
@@ -353,7 +357,7 @@ class SpeechManager(
         }
     }
 
-    fun startListening(languageName: String) {
+    fun startListening(languageName: String, useApiAsr: Boolean) {
         isCancelled = false
         currentLanguageName = languageName
         systemSttDeferred = CompletableDeferred()
@@ -369,34 +373,43 @@ class SpeechManager(
         }
 
         startAmplitudeSimulation()
-        startRecordingAudio()
-
-        if (speechRecognizer != null && recognizerIntent != null) {
-            recognizerIntent?.putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeString)
-            try {
-                onSttStateChanged(SttState.LISTENING)
-                speechRecognizer?.startListening(recognizerIntent)
-                return
-            } catch (e: Exception) {
-                Log.e("SpeechManager", "Start listening error: ${e.message}")
-                systemSttDeferred.complete(SystemSttOutcome.Failed("Failed to start system recognizer: ${e.message}"))
-            }
+        if (useApiAsr) {
+            startRecordingAudio()
+            systemSttDeferred.complete(SystemSttOutcome.Failed("System ASR bypassed due to useApiAsr=true"))
         } else {
-            systemSttDeferred.complete(SystemSttOutcome.Failed("System recognizer unavailable on this device"))
+            if (speechRecognizer != null && recognizerIntent != null) {
+                recognizerIntent?.putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeString)
+                try {
+                    onSttStateChanged(SttState.LISTENING)
+                    speechRecognizer?.startListening(recognizerIntent)
+                    return
+                } catch (e: Exception) {
+                    Log.e("SpeechManager", "Start listening error: ${e.message}")
+                    systemSttDeferred.complete(SystemSttOutcome.Failed("Failed to start system recognizer: ${e.message}"))
+                }
+            } else {
+                systemSttDeferred.complete(SystemSttOutcome.Failed("System recognizer unavailable on this device"))
+            }
         }
-
         onSttStateChanged(SttState.LISTENING)
     }
 
     private fun startAmplitudeSimulation() {
         stopAmplitudeSimulation()
+        simulationAngle = 0.0
         amplitudeRunnable = object : Runnable {
             override fun run() {
                 if (!isRecordingAudio) {
-                    val level = (0.2f + Math.random().toFloat() * 0.7f)
-                    onAudioLevelChanged?.invoke(level)
+                    // 核心防冲突：如果系统真实语音识别引擎在最近 300ms 内传回了真实音量，则暂停模拟动画
+                    if (System.currentTimeMillis() - lastSystemRmsTime > 300) {
+                        simulationAngle += 0.15
+                        val sineWave = (Math.sin(simulationAngle) + 1.0) / 2.0
+                        val level = (0.15f + (sineWave * 0.2f) + (Math.random() * 0.03)).toFloat()
+                        
+                        onAudioLevelChanged?.invoke(level.coerceIn(0.1f, 1.0f))
+                    }
                 }
-                handler.postDelayed(this, 120)
+                handler.postDelayed(this, 60)
             }
         }
         handler.post(amplitudeRunnable!!)

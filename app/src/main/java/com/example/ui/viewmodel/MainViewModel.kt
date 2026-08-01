@@ -392,7 +392,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun startListening() {
         stopSpeaking()
         val language = _activeSession.value?.targetLanguage ?: "English"
-        speechManager?.startListening(language)
+        speechManager?.startListening(language, preferences.asrSwitch)
     }
 
     fun stopListening() {
