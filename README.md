@@ -48,48 +48,6 @@ OmniLingua 是一款基于 **Kotlin** 和 **Jetpack Compose** 打造的多模态
 
 ---
 
-## 📂 项目结构简述
-
-```text
-/
-├── app/
-│   ├── src/main/java/com/example/
-│   │   ├── MainActivity.kt               # 主活动，管理根布局和标签栏导航
-│   │   ├── data/
-│   │   │   ├── db/                      # Room 实体 (Flashcard, Session, Message 等) 及 DAO
-│   │   │   └── pref/                    # AppPreferences 本地首选项及密钥获取
-│   │   └── ui/
-│   │       ├── localization/            # LocaleStrings (中英双语字典及分流)
-│   │       ├── screens/                 # 界面实现 (Chat, Flashcards, Reports, Settings, History)
-│   │       └── viewmodel/               # MainViewModel 业务核心、状态中心与多 LLM 编排
-│   └── build.gradle.kts                 # 模块级 Gradle 构建配置
-├── metadata.json                        # AI Studio 平台标识与能力声明
-└── settings.gradle.kts                  # 项目根构建管理
-```
-
----
-
-## 🚀 编译与调试指南
-
-由于本项目运行在容器化或特定的开发集成环境中，请根据以下指示进行快速编译和部署：
-
-1.  **准备环境**
-    确保配置了支持的 Java Development Kit (JDK 17+) 及 Android SDK。
-
-2.  **密钥配置 (可选)**
-    在 AI Studio 的 Secrets 选项卡中注入您的 API Keys，或在本地创建并填写 `/app/src/main/assets/.env`：
-    ```env
-    GEMINI_API_KEY=your_key_here
-    OPENAI_API_KEY=your_key_here
-    ```
-
-3.  **构建与运行**
-    若使用自带构建系统，可通过控制台快捷键或直接运行：
-    ```bash
-    gradle :app:assembleDebug
-    ```
-    完成构建后，APK 将通过 Streaming Emulator 自动安装和渲染。
-
 ---
 
 ## 💎 设计哲学
