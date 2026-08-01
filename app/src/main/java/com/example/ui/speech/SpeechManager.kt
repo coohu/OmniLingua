@@ -44,11 +44,18 @@ class SpeechManager(
     private var speechRecognizer: SpeechRecognizer? = null
     private var recognizerIntent: Intent? = null
 
+    private sealed class SystemSttOutcome {
+        data class Success(val text: String) : SystemSttOutcome()
+        data class Failed(val error: String) : SystemSttOutcome()
+    }
+
     private var isCancelled = false
-    private var isUsingFallback = false
     private var currentLanguageName: String = "English"
     private val handler = Handler(Looper.getMainLooper())
     private var amplitudeRunnable: Runnable? = null
+    private var systemSttDeferred = CompletableDeferred<SystemSttOutcome>(
+        SystemSttOutcome.Failed("System recognizer not started")
+    )
 
     private val scope = CoroutineScope(Dispatchers.Main + Job())
 
@@ -102,25 +109,16 @@ class SpeechManager(
 
             override fun onError(error: Int) {
                 Log.e("SpeechManager", "Android SpeechRecognizer error code: $error")
-                if (isCancelled) {
-                    onSttStateChanged(SttState.IDLE)
-                    return
-                }
-                handleFallbackRecognition()
+                systemSttDeferred.complete(SystemSttOutcome.Failed("System recognizer error code: $error"))
             }
 
             override fun onResults(results: Bundle?) {
-                if (isCancelled) {
-                    onSttStateChanged(SttState.IDLE)
-                    return
-                }
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 val text = matches?.firstOrNull() ?: ""
                 if (text.isNotBlank()) {
-                    onSttSpeechRecognized(text)
-                    onSttStateChanged(SttState.IDLE)
+                    systemSttDeferred.complete(SystemSttOutcome.Success(text))
                 } else {
-                    handleFallbackRecognition()
+                    systemSttDeferred.complete(SystemSttOutcome.Failed("System recognizer returned empty result"))
                 }
             }
 
@@ -357,8 +355,8 @@ class SpeechManager(
 
     fun startListening(languageName: String) {
         isCancelled = false
-        isUsingFallback = false
         currentLanguageName = languageName
+        systemSttDeferred = CompletableDeferred()
 
         val localeString = when (languageName.lowercase()) {
             "english", "en" -> "en-US"
@@ -381,7 +379,10 @@ class SpeechManager(
                 return
             } catch (e: Exception) {
                 Log.e("SpeechManager", "Start listening error: ${e.message}")
+                systemSttDeferred.complete(SystemSttOutcome.Failed("Failed to start system recognizer: ${e.message}"))
             }
+        } else {
+            systemSttDeferred.complete(SystemSttOutcome.Failed("System recognizer unavailable on this device"))
         }
 
         onSttStateChanged(SttState.LISTENING)
@@ -423,26 +424,46 @@ class SpeechManager(
             Log.e("stopListening", ": ${e.message}")
         }
 
-        if (wavBytes != null && recognitionService != null) {
-            scope.launch {
+        scope.launch {
+            if (wavBytes != null && recognitionService != null) {
                 val result = recognitionService.recognizeAudio(wavBytes, currentLanguageName, "audio/wav")
-                withContext(Dispatchers.Main) {
-                    if (!isCancelled) {
-                        if (!result.isFallbackUsed && result.text.isNotBlank()) {
-                            Log.d("SpeechManager", "RecognitionService succeeded via ${result.provider} (${result.modelUsed}): ${result.text}")
-                            onSttSpeechRecognized(result.text)
-                            onSttStateChanged(SttState.IDLE)
-                        } else {
-                            Log.w("SpeechManager", "RecognitionService fallback triggered (${result.error}). Using system SpeechRecognizer fallback.")
-                            handleFallbackRecognition()
-                        }
-                    } else {
+                if (isCancelled) {
+                    withContext(Dispatchers.Main) { onSttStateChanged(SttState.IDLE) }
+                    return@launch
+                }
+                if (!result.isFallbackUsed && result.text.isNotBlank()) {
+                    Log.d("SpeechManager", "RecognitionService succeeded via ${result.provider} (${result.modelUsed}): ${result.text}")
+                    withContext(Dispatchers.Main) {
+                        onSttSpeechRecognized(result.text)
+                        onSttStateChanged(SttState.IDLE)
+                    }
+                    return@launch
+                }
+                Log.w("SpeechManager", "RecognitionService fallback triggered (${result.error}). Trying system SpeechRecognizer result.")
+            }
+
+            val systemOutcome = withTimeoutOrNull(5000) { systemSttDeferred.await() }
+            if (isCancelled) {
+                withContext(Dispatchers.Main) { onSttStateChanged(SttState.IDLE) }
+                return@launch
+            }
+            when (systemOutcome) {
+                is SystemSttOutcome.Success -> {
+                    Log.d("SpeechManager", "System SpeechRecognizer succeeded: ${systemOutcome.text}")
+                    withContext(Dispatchers.Main) {
+                        onSttSpeechRecognized(systemOutcome.text)
                         onSttStateChanged(SttState.IDLE)
                     }
                 }
+                is SystemSttOutcome.Failed -> {
+                    Log.w("SpeechManager", "System SpeechRecognizer failed (${systemOutcome.error}). Using canned phrase fallback.")
+                    withContext(Dispatchers.Main) { handleFallbackRecognition() }
+                }
+                null -> {
+                    Log.w("SpeechManager", "System SpeechRecognizer timed out. Using canned phrase fallback.")
+                    withContext(Dispatchers.Main) { handleFallbackRecognition() }
+                }
             }
-        } else {
-            handleFallbackRecognition()
         }
     }
 
@@ -455,6 +476,7 @@ class SpeechManager(
         } catch (e: Exception) {
             Log.e("SpeechManager", "Cancel listening error: ${e.message}")
         }
+        systemSttDeferred.complete(SystemSttOutcome.Failed("Cancelled"))
         onSttStateChanged(SttState.IDLE)
     }
 
