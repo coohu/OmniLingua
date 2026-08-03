@@ -26,7 +26,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         sessionDao = database.sessionDao(),
         messageDao = database.messageDao(),
         flashcardDao = database.flashcardDao(),
-        reportDao = database.reportDao()
+        reportDao = database.reportDao(),
+        modelInfoDao = database.modelInfoDao()
     )
 
     // Speech Managers (TTS / STT)
@@ -480,7 +481,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             else -> null
         }
     }
+    fun getModelsForBaseUrl(baseUrl: String): Flow<List<ModelInfo>> {
+        return repository.getModelsForBaseUrl(baseUrl)
+    }
 
+    fun fetchModelsForBaseUrl(baseUrl: String, apiKey: String = "", provider: String = "", onResult: ((Int) -> Unit)? = null) {
+        viewModelScope.launch {
+            val list = repository.fetchAndCacheModels(baseUrl, apiKey, provider)
+            onResult?.invoke(list.size)
+        }
+    }
     override fun onCleared() {
         super.onCleared()
         speechManager?.destroy()

@@ -26,7 +26,8 @@ import com.example.data.service.DefaultRecognitionService
 import com.example.data.service.DefaultSynthesisService
 import com.example.data.service.RecognitionService
 import com.example.data.service.SynthesisService
-
+import com.example.data.service.ModelFetcherService
+import kotlinx.coroutines.flow.flowOf
 data class LlmResult(
     val replyText: String,
     val finalProvider: String,
@@ -40,11 +41,13 @@ class LanguageRepository(
     private val sessionDao: SessionDao,
     private val messageDao: MessageDao,
     private val flashcardDao: FlashcardDao,
-    private val reportDao: ReportDao
+    private val reportDao: ReportDao,
+    private val modelInfoDao: ModelInfoDao? = null
 ) {
     private val prefs = AppPreferences(context)
     val recognitionService: RecognitionService = DefaultRecognitionService(prefs)
     val synthesisService: SynthesisService = DefaultSynthesisService(prefs)
+    val modelFetcherService = ModelFetcherService()
     // Temporarily cached active configuration (in-memory only, resets on app restart)
     @Volatile
     private var activeConfigNodeId: String? = null
@@ -54,6 +57,17 @@ class LanguageRepository(
     val allFlashcards: Flow<List<Flashcard>> = flashcardDao.getAllFlashcards()
     val allReports: Flow<List<CorrectionReport>> = reportDao.getAllReports()
 
+    fun getModelsForBaseUrl(baseUrl: String): Flow<List<ModelInfo>> {
+        return modelInfoDao?.getModelsForBaseUrl(baseUrl) ?: flowOf(emptyList())
+    }
+    suspend fun fetchAndCacheModels(baseUrl: String, apiKey: String, provider: String): List<ModelInfo> = withContext(Dispatchers.IO) {
+        if (baseUrl.isBlank()) return@withContext emptyList()
+        val fetched = modelFetcherService.fetchModelsFromBaseUrl(baseUrl, apiKey, provider)
+        if (fetched.isNotEmpty() && modelInfoDao != null) {
+            modelInfoDao.insertModels(fetched)
+        }
+        fetched
+    }
     fun getMessagesForSession(sessionId: Long): Flow<List<Message>> = messageDao.getMessagesForSession(sessionId)
     fun getReportsForSession(sessionId: Long): Flow<List<CorrectionReport>> = reportDao.getReportsForSession(sessionId)
 

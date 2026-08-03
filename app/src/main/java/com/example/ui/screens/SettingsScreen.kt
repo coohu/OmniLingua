@@ -28,7 +28,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
-
+import com.example.data.db.ModelInfo
 
 @Composable
 fun SettingsScreen(viewModel: MainViewModel) {
@@ -114,6 +114,7 @@ fun SettingsScreen(viewModel: MainViewModel) {
                 node = node,
                 totalNodes = nodesList.size,
                 isExpanded = isExpanded,
+                viewModel = viewModel,
                 onToggleExpand = {
                     expandedNodeIds = if (isExpanded) {
                         expandedNodeIds - node.id
@@ -354,6 +355,7 @@ fun LlmNodeCard(
     node: LlmNodeConfig,
     totalNodes: Int,
     isExpanded: Boolean,
+    viewModel: MainViewModel,
     onToggleExpand: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
@@ -595,43 +597,23 @@ fun LlmNodeCard(
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
-
                     // 文字模型 ID
-                    OutlinedTextField(
+                    ModelAutocompleteTextField(
                         value = node.textModelId,
                         onValueChange = { onNodeChange(node.copy(textModelId = it)) },
-                        label = { Text(if (isZh) "文字模型 ID (Text Model ID)" else "Text Model ID") },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = Color(0xFF3B82F6),
-                            unfocusedBorderColor = Color(0xFF475569),
-                            focusedLabelColor = Color(0xFF60A5FA),
-                            unfocusedLabelColor = Color(0xFF94A3B8),
-                            focusedContainerColor = Color(0xFF0F172A),
-                            unfocusedContainerColor = Color(0xFF0F172A)
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
+                        label = if (isZh) "文字模型 ID (Text Model ID)" else "Text Model ID",
+                        node = node,
+                        viewModel = viewModel,
+                        isZh = isZh
                     )
-
                     // 语音模型 ID
-                    OutlinedTextField(
+                    ModelAutocompleteTextField(
                         value = node.audioModelId,
                         onValueChange = { onNodeChange(node.copy(audioModelId = it)) },
-                        label = { Text(if (isZh) "语音模型 ID (Audio Model ID)" else "Audio Model ID") },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = Color(0xFF3B82F6),
-                            unfocusedBorderColor = Color(0xFF475569),
-                            focusedLabelColor = Color(0xFF60A5FA),
-                            unfocusedLabelColor = Color(0xFF94A3B8),
-                            focusedContainerColor = Color(0xFF0F172A),
-                            unfocusedContainerColor = Color(0xFF0F172A)
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
+                        label = if (isZh) "语音模型 ID (Audio Model ID)" else "Audio Model ID",
+                        node = node,
+                        viewModel = viewModel,
+                        isZh = isZh
                     )
                 }
             }
@@ -639,6 +621,428 @@ fun LlmNodeCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ModelAutocompleteTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    node: LlmNodeConfig,
+    viewModel: MainViewModel,
+    isZh: Boolean
+) {
+    val context = LocalContext.current
+    val cachedModels by viewModel.getModelsForBaseUrl(node.baseUrl).collectAsState(initial = emptyList())
+
+    var expanded by remember { mutableStateOf(false) }
+    var isFetching by remember { mutableStateOf(false) }
+    var selectedModelDetails by remember { mutableStateOf<ModelInfo?>(null) }
+
+    val filteredModels = remember(value, cachedModels) {
+        if (value.isBlank()) {
+            cachedModels
+        } else {
+            cachedModels.filter {
+                it.modelId.contains(value, ignoreCase = true) ||
+                        it.name.contains(value, ignoreCase = true) ||
+                        (it.company?.contains(value, ignoreCase = true) == true)
+            }
+        }
+    }
+
+    val currentModelInfo = remember(value, cachedModels) {
+        cachedModels.find { it.modelId.equals(value.trim(), ignoreCase = true) }
+    }
+
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = {
+                onValueChange(it)
+                expanded = true
+            },
+            label = { Text(label) },
+            trailingIcon = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (currentModelInfo != null) {
+                        IconButton(
+                            onClick = { selectedModelDetails = currentModelInfo },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = "Model Details",
+                                tint = Color(0xFF60A5FA)
+                            )
+                        }
+                    }
+
+                    if (isFetching) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp).padding(2.dp),
+                            color = Color(0xFF3B82F6),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        IconButton(
+                            onClick = {
+                                if (node.baseUrl.isBlank()) {
+                                    Toast.makeText(
+                                        context,
+                                        if (isZh) "请先输入 Base URL" else "Please enter Base URL first",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    return@IconButton
+                                }
+                                isFetching = true
+                                viewModel.fetchModelsForBaseUrl(
+                                    baseUrl = node.baseUrl,
+                                    apiKey = node.apiKey,
+                                    provider = node.provider
+                                ) { count ->
+                                    isFetching = false
+                                    expanded = true
+                                    val msg = if (count > 0) {
+                                        if (isZh) "已获取并缓存 $count 个模型" else "Downloaded and cached $count models"
+                                    } else {
+                                        if (isZh) "未获取到模型列表，请检查 Base URL / Key" else "No models found, check Base URL or Key"
+                                    }
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Fetch Models",
+                                tint = Color(0xFF10B981)
+                            )
+                        }
+                    }
+
+                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
+                }
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                focusedBorderColor = Color(0xFF3B82F6),
+                unfocusedBorderColor = Color(0xFF475569),
+                focusedLabelColor = Color(0xFF60A5FA),
+                unfocusedLabelColor = Color(0xFF94A3B8),
+                focusedContainerColor = Color(0xFF0F172A),
+                unfocusedContainerColor = Color(0xFF0F172A)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .menuAnchor(
+                    type = MenuAnchorType.PrimaryEditable,
+                    enabled = true
+                ),
+            singleLine = true
+        )
+
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier
+                .background(Color(0xFF1E293B))
+                .heightIn(max = 320.dp)
+        ) {
+            if (filteredModels.isEmpty()) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = if (cachedModels.isEmpty()) {
+                                if (isZh) "暂无缓存模型，点击 ↻ 图标在线下载" else "No cached models. Click ↻ to download"
+                            } else {
+                                if (isZh) "未找到匹配的模型" else "No matching models found"
+                            },
+                            color = Color(0xFF94A3B8),
+                            fontSize = 13.sp
+                        )
+                    },
+                    onClick = {
+                        if (cachedModels.isEmpty() && node.baseUrl.isNotBlank()) {
+                            isFetching = true
+                            viewModel.fetchModelsForBaseUrl(node.baseUrl, node.apiKey, node.provider) { count ->
+                                isFetching = false
+                                val msg = if (count > 0) {
+                                    if (isZh) "成功获取 $count 个模型" else "Fetched $count models"
+                                } else {
+                                    if (isZh) "未获取到模型列表，请检查 Base URL" else "Failed to fetch models"
+                                }
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                )
+            } else {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = if (isZh) "匹配模型列表 (${filteredModels.size}/${cachedModels.size})" else "Models (${filteredModels.size}/${cachedModels.size})",
+                            color = Color(0xFF60A5FA),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    onClick = {},
+                    enabled = false
+                )
+                HorizontalDivider(color = Color(0xFF334155))
+
+                filteredModels.forEach { modelInfo ->
+                    DropdownMenuItem(
+                        text = {
+                            Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = modelInfo.name,
+                                        color = Color.White,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    if (!modelInfo.company.isNullOrBlank()) {
+                                        Surface(
+                                            color = Color(0xFF334155),
+                                            shape = RoundedCornerShape(4.dp)
+                                        ) {
+                                            Text(
+                                                text = modelInfo.company,
+                                                color = Color(0xFFCBD5E1),
+                                                fontSize = 10.sp,
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    if (modelInfo.supportsPromptCache) {
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Surface(
+                                            color = Color(0xFF065F46),
+                                            shape = RoundedCornerShape(4.dp)
+                                        ) {
+                                            Text(
+                                                text = "⚡ Cache",
+                                                color = Color(0xFF34D399),
+                                                fontSize = 10.sp,
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Text(
+                                    text = modelInfo.modelId,
+                                    color = Color(0xFF94A3B8),
+                                    fontSize = 12.sp
+                                )
+
+                                Row(
+                                    modifier = Modifier.padding(top = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (modelInfo.contextWindow > 0) {
+                                        Text(
+                                            text = "Ctx: ${formatTokenCount(modelInfo.contextWindow)}",
+                                            color = Color(0xFF64748B),
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                    if (modelInfo.maxTokens > 0) {
+                                        Text(
+                                            text = "MaxOut: ${formatTokenCount(modelInfo.maxTokens)}",
+                                            color = Color(0xFF64748B),
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                    if (modelInfo.inputModalities.isNotBlank()) {
+                                        Text(
+                                            text = "${modelInfo.inputModalities} → ${modelInfo.outputModalities}",
+                                            color = Color(0xFF64748B),
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        trailingIcon = {
+                            IconButton(
+                                onClick = { selectedModelDetails = modelInfo },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Info,
+                                    contentDescription = "Details",
+                                    tint = Color(0xFF60A5FA)
+                                )
+                            }
+                        },
+                        onClick = {
+                            onValueChange(modelInfo.modelId)
+                            expanded = false
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    if (selectedModelDetails != null) {
+        ModelDetailsDialog(
+            modelInfo = selectedModelDetails!!,
+            isZh = isZh,
+            onDismiss = { selectedModelDetails = null },
+            onSelect = {
+                onValueChange(selectedModelDetails!!.modelId)
+                selectedModelDetails = null
+                expanded = false
+            }
+        )
+    }
+}
+
+@Composable
+fun ModelDetailsDialog(
+    modelInfo: ModelInfo,
+    isZh: Boolean,
+    onDismiss: () -> Unit,
+    onSelect: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF1E293B),
+        title = {
+            Column {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = modelInfo.name,
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (!modelInfo.company.isNullOrBlank()) {
+                        Surface(
+                            color = Color(0xFF3B82F6).copy(alpha = 0.2f),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = modelInfo.company,
+                                color = Color(0xFF60A5FA),
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = modelInfo.modelId,
+                    color = Color(0xFF94A3B8),
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (!modelInfo.description.isNullOrBlank()) {
+                    Text(
+                        text = modelInfo.description,
+                        color = Color(0xFFE2E8F0),
+                        fontSize = 13.sp
+                    )
+                    HorizontalDivider(color = Color(0xFF334155))
+                }
+
+                DetailRow(
+                    label = if (isZh) "上下文窗口 (Context Window)" else "Context Window",
+                    value = if (modelInfo.contextWindow > 0) "${formatTokenCount(modelInfo.contextWindow)} tokens (${modelInfo.contextWindow})" else "N/A"
+                )
+                DetailRow(
+                    label = if (isZh) "最大输出 Token (Max Tokens)" else "Max Tokens",
+                    value = if (modelInfo.maxTokens > 0) "${formatTokenCount(modelInfo.maxTokens)} tokens (${modelInfo.maxTokens})" else "N/A"
+                )
+                DetailRow(
+                    label = if (isZh) "提示词缓存 (Prompt Cache)" else "Prompt Cache",
+                    value = if (modelInfo.supportsPromptCache) (if (isZh) "⚡ 支持缓存" else "⚡ Supported") else (if (isZh) "不支持" else "Not supported")
+                )
+                DetailRow(
+                    label = if (isZh) "输入/输出模态 (Modalities)" else "Modalities",
+                    value = "Input: ${modelInfo.inputModalities}  |  Output: ${modelInfo.outputModalities}"
+                )
+
+                if (!modelInfo.promptPrice.isNullOrBlank() || !modelInfo.completionPrice.isNullOrBlank()) {
+                    DetailRow(
+                        label = if (isZh) "价格 (Pricing)" else "Pricing",
+                        value = "Input: ${modelInfo.promptPrice ?: "0"}  /  Output: ${modelInfo.completionPrice ?: "0"}" +
+                                if (!modelInfo.cachePrice.isNullOrBlank()) "  /  Cache: ${modelInfo.cachePrice}" else ""
+                    )
+                }
+
+                if (!modelInfo.supportedApis.isNullOrBlank()) {
+                    DetailRow(
+                        label = if (isZh) "支持接口规格 (APIs)" else "Supported APIs",
+                        value = modelInfo.supportedApis
+                    )
+                }
+
+                DetailRow(
+                    label = if (isZh) "Base URL" else "Base URL",
+                    value = modelInfo.baseUrl
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onSelect,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3B82F6))
+            ) {
+                Text(if (isZh) "填入模型 ID" else "Select Model")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isZh) "关闭" else "Close", color = Color(0xFF94A3B8))
+            }
+        }
+    )
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Column {
+        Text(text = label, color = Color(0xFF64748B), fontSize = 11.sp)
+        Text(text = value, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+private fun formatTokenCount(count: Long): String {
+    if (count <= 0) return "N/A"
+    return when {
+        count >= 1_000_000 -> "${count / 1_000_000}M"
+        count >= 1_000 -> "${count / 1_000}k"
+        else -> "$count"
+    }
+}
 class ApiKeyMaskTransformation : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         val pn = 12

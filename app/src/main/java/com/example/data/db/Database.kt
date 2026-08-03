@@ -53,6 +53,26 @@ data class CorrectionReport(
     val timestamp: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "model_infos")
+data class ModelInfo(
+    @PrimaryKey val id: String, // Composite unique key: "$baseUrl::$modelId"
+    val modelId: String,       // e.g. "deepseek/deepseek-v4-pro"
+    val baseUrl: String,       // e.g. "https://openrouter.ai/api/v1"
+    val name: String,          // e.g. "DeepSeek-V4-Pro"
+    val company: String? = null,
+    val description: String? = null,
+    val contextWindow: Long = 0,
+    val maxTokens: Long = 0,
+    val supportsPromptCache: Boolean = false,
+    val inputModalities: String = "text",
+    val outputModalities: String = "text",
+    val promptPrice: String? = null,
+    val completionPrice: String? = null,
+    val cachePrice: String? = null,
+    val supportedApis: String? = null,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
 // --- DAOs ---
 
 @Dao
@@ -109,11 +129,32 @@ interface ReportDao {
     suspend fun insertReport(report: CorrectionReport): Long
 }
 
+@Dao
+interface ModelInfoDao {
+    @Query("SELECT * FROM model_infos WHERE baseUrl = :baseUrl ORDER BY name ASC")
+    fun getModelsForBaseUrl(baseUrl: String): Flow<List<ModelInfo>>
+
+    @Query("SELECT * FROM model_infos WHERE baseUrl = :baseUrl ORDER BY name ASC")
+    suspend fun getModelsForBaseUrlSync(baseUrl: String): List<ModelInfo>
+
+    @Query("SELECT * FROM model_infos WHERE baseUrl = :baseUrl AND (modelId LIKE '%' || :query || '%' OR name LIKE '%' || :query || '%') ORDER BY name ASC")
+    suspend fun searchModels(baseUrl: String, query: String): List<ModelInfo>
+
+    @Query("SELECT * FROM model_infos ORDER BY updatedAt DESC")
+    fun getAllModels(): Flow<List<ModelInfo>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertModels(models: List<ModelInfo>)
+
+    @Query("DELETE FROM model_infos WHERE baseUrl = :baseUrl")
+    suspend fun deleteForBaseUrl(baseUrl: String)
+}
+
 // --- Database class ---
 
 @Database(
-    entities = [Session::class, Message::class, Flashcard::class, CorrectionReport::class],
-    version = 1,
+    entities = [Session::class, Message::class, Flashcard::class, CorrectionReport::class, ModelInfo::class],
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -121,6 +162,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun messageDao(): MessageDao
     abstract fun flashcardDao(): FlashcardDao
     abstract fun reportDao(): ReportDao
+    abstract fun modelInfoDao(): ModelInfoDao
 
     companion object {
         @Volatile
