@@ -14,7 +14,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -170,8 +169,9 @@ fun SettingsScreen(viewModel: MainViewModel) {
                     provider = "openai",
                     baseUrl = LlmNodeConfig.getDefaultBaseUrl("openai"),
                     apiKey = "",
-                    textModelId = LlmNodeConfig.getDefaultTextModelId("openai"),
-                    audioModelId = LlmNodeConfig.getDefaultAudioModelId("openai")
+                    textModelId = "",
+                    audioModelId = "",
+                    ttsModelId = ""
                 )
                 val updated = nodesList.toMutableList()
                 updated.add(newNode)
@@ -422,7 +422,7 @@ fun LlmNodeCard(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = if (node.textModelId.isNotEmpty()) node.textModelId else LlmNodeConfig.getDefaultTextModelId(node.provider),
+                            text = if (node.textModelId.isNotEmpty()) node.textModelId else if (isZh) "未设置模型 ID" else "No Model ID Configured",
                             color = Color(0xFF94A3B8),
                             fontSize = 11.sp
                         )
@@ -534,14 +534,13 @@ fun LlmNodeCard(
                                         dropdownExpanded = false
                                         if (node.provider != providerKey) {
                                             val newBaseUrl = LlmNodeConfig.getDefaultBaseUrl(providerKey)
-                                            val newTextModel = LlmNodeConfig.getDefaultTextModelId(providerKey)
-                                            val newAudioModel = LlmNodeConfig.getDefaultAudioModelId(providerKey)
                                             onNodeChange(
                                                 node.copy(
                                                     provider = providerKey,
                                                     baseUrl = newBaseUrl,
-                                                    textModelId = newTextModel,
-                                                    audioModelId = newAudioModel
+                                                    textModelId = "",
+                                                    audioModelId = "",
+                                                    ttsModelId = ""
                                                 )
                                             )
                                         }
@@ -597,24 +596,195 @@ fun LlmNodeCard(
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
-                    // 文字模型 ID
+                    // 动态模型 ID 区域
+                    val cachedModels by viewModel.getModelsForBaseUrl(node.baseUrl).collectAsState(initial = emptyList())
+
+                    val cap1 = remember(node.textModelId, cachedModels) {
+                        evaluateModelCapabilities(node.textModelId, cachedModels)
+                    }
+
+                    val isBox1Complete = cap1.isComplete
+                    val showBox2 = node.textModelId.isNotBlank() && !isBox1Complete
+
+                    val cap2 = remember(node.audioModelId, cachedModels) {
+                        evaluateModelCapabilities(node.audioModelId, cachedModels)
+                    }
+
+                    val combined12InputText = cap1.hasInputText || cap2.hasInputText
+                    val combined12InputAudio = cap1.hasInputAudio || cap2.hasInputAudio
+                    val combined12OutputText = cap1.hasOutputText || cap2.hasOutputText
+                    val combined12OutputAudio = cap1.hasOutputAudio || cap2.hasOutputAudio
+
+                    val isCombined12Complete = combined12InputText && combined12InputAudio && combined12OutputText && combined12OutputAudio
+
+                    val showBox3 = showBox2 && node.audioModelId.isNotBlank() && !isCombined12Complete
+
+                    val cap3 = remember(node.ttsModelId, cachedModels) {
+                        evaluateModelCapabilities(node.ttsModelId, cachedModels)
+                    }
+
+                    val totalInputText = combined12InputText || cap3.hasInputText
+                    val totalInputAudio = combined12InputAudio || cap3.hasInputAudio
+                    val totalOutputText = combined12OutputText || cap3.hasOutputText
+                    val totalOutputAudio = combined12OutputAudio || cap3.hasOutputAudio
+
+                    val isTotalComplete = totalInputText && totalInputAudio && totalOutputText && totalOutputAudio
+
+                    // 1. 第一个模型 ID (主模型 / Text Model)
                     ModelAutocompleteTextField(
                         value = node.textModelId,
                         onValueChange = { onNodeChange(node.copy(textModelId = it)) },
-                        label = if (isZh) "文字模型 ID (Text Model ID)" else "Text Model ID",
+                        label = if (isZh) "主模型 ID (Model ID #1)" else "Primary Model ID #1",
                         node = node,
                         viewModel = viewModel,
                         isZh = isZh
                     )
-                    // 语音模型 ID
-                    ModelAutocompleteTextField(
-                        value = node.audioModelId,
-                        onValueChange = { onNodeChange(node.copy(audioModelId = it)) },
-                        label = if (isZh) "语音模型 ID (Audio Model ID)" else "Audio Model ID",
-                        node = node,
-                        viewModel = viewModel,
-                        isZh = isZh
-                    )
+
+                    if (node.textModelId.isNotBlank()) {
+                        if (isBox1Complete) {
+                            Surface(
+                                color = Color(0xFF065F46).copy(alpha = 0.3f),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, Color(0xFF059669)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = null,
+                                        tint = Color(0xFF34D399),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = if (isZh) "✓ 该主模型已同时具备【文字与语音】双向输入与输出能力！" else "✓ Primary model fully supports bidirectional Text & Speech input/output!",
+                                        color = Color(0xFF34D399),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 2. 第二个模型 ID (语音 / 辅助模型)
+                    if (showBox2) {
+                        ModelAutocompleteTextField(
+                            value = node.audioModelId,
+                            onValueChange = { onNodeChange(node.copy(audioModelId = it)) },
+                            label = if (isZh) "语音 / 辅助模型 ID (Model ID #2)" else "Speech / Secondary Model ID #2",
+                            node = node,
+                            viewModel = viewModel,
+                            isZh = isZh
+                        )
+
+                        if (node.audioModelId.isNotBlank()) {
+                            if (isCombined12Complete) {
+                                Surface(
+                                    color = Color(0xFF065F46).copy(alpha = 0.3f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, Color(0xFF059669)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = null,
+                                            tint = Color(0xFF34D399),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = if (isZh) "✓ 已配置的模型组合完全覆盖【文字+语音】双向输入与输出能力！" else "✓ Combined models fully support bidirectional Text & Speech input/output!",
+                                            color = Color(0xFF34D399),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 3. 第三个模型 ID (TTS 语音合成模型)
+                    if (showBox3) {
+                        ModelAutocompleteTextField(
+                            value = node.ttsModelId,
+                            onValueChange = { onNodeChange(node.copy(ttsModelId = it)) },
+                            label = if (isZh) "TTS 语音合成 / 补齐模型 ID (Model ID #3)" else "TTS / Supplementary Model ID #3",
+                            node = node,
+                            viewModel = viewModel,
+                            isZh = isZh
+                        )
+
+                        if (node.ttsModelId.isNotBlank() && isTotalComplete) {
+                            Surface(
+                                color = Color(0xFF065F46).copy(alpha = 0.3f),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, Color(0xFF059669)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = null,
+                                        tint = Color(0xFF34D399),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = if (isZh) "✓ 三个模型组合已完整支持【文字+语音】双向输入与输出能力！" else "✓ Three models combined fully support Text & Speech input/output!",
+                                        color = Color(0xFF34D399),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 降级提示（如果没有选齐原生语音模型）
+                    if (!isTotalComplete) {
+                        Surface(
+                            color = Color(0xFF1E293B),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, Color(0xFF334155)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Info,
+                                    contentDescription = null,
+                                    tint = Color(0xFF60A5FA),
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .padding(top = 2.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (isZh)
+                                        "💡 提示：当前节点尚未配置完全涵盖原生语音的模型。缺少的部分将自动使用 Android 系统内置的语音识别 (ASR) 与语音合成 (TTS) 服务补齐，您可以直接保存并顺利对话。"
+                                    else
+                                        "💡 Note: Native speech models are incomplete. Missing speech capabilities will automatically fall back to Android system ASR and TTS. You can save and chat normally.",
+                                    color = Color(0xFF94A3B8),
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1073,4 +1243,86 @@ class ApiKeyMaskTransformation : VisualTransformation {
         }
         return TransformedText(AnnotatedString(transformed), offsetMapping)
     }
+}
+
+data class NodeModelCapabilities(
+    val hasInputText: Boolean = false,
+    val hasInputAudio: Boolean = false,
+    val hasOutputText: Boolean = false,
+    val hasOutputAudio: Boolean = false
+) {
+    val isComplete: Boolean
+        get() = hasInputText && hasInputAudio && hasOutputText && hasOutputAudio
+}
+
+private fun evaluateModelCapabilities(
+    modelId: String,
+    cachedModels: List<ModelInfo>
+): NodeModelCapabilities {
+    val trimmed = modelId.trim()
+    if (trimmed.isBlank()) {
+        return NodeModelCapabilities(
+            hasInputText = false,
+            hasInputAudio = false,
+            hasOutputText = false,
+            hasOutputAudio = false
+        )
+    }
+
+    val info = cachedModels.find { it.modelId.equals(trimmed, ignoreCase = true) }
+    if (info != null) {
+        val inMods = info.inputModalities.lowercase()
+        val outMods = info.outputModalities.lowercase()
+
+        val inText = inMods.contains("text") || inMods.isBlank()
+        val inAudio = inMods.contains("audio") || inMods.contains("speech")
+        val outText = outMods.contains("text") || outMods.isBlank()
+        val outAudio = outMods.contains("audio") || outMods.contains("speech")
+
+        return NodeModelCapabilities(
+            hasInputText = inText,
+            hasInputAudio = inAudio,
+            hasOutputText = outText,
+            hasOutputAudio = outAudio
+        )
+    }
+
+    val lower = trimmed.lowercase()
+    val isStt = lower.contains("whisper") || lower.contains("stt") || lower.contains("speech-to-text") || lower.contains("asr") || lower.contains("transcrib")
+    val isTts = lower.contains("tts") || lower.contains("text-to-speech") || lower.contains("synthesiz") || lower.contains("voice")
+    val isOmni = lower.contains("realtime") || lower.contains("omni") || lower.contains("native-audio") || lower.contains("gemini-2.0") || lower.contains("gemini-3.5-flash") || lower.contains("gemini-3.6-flash")
+
+    if (isOmni) {
+        return NodeModelCapabilities(
+            hasInputText = true,
+            hasInputAudio = true,
+            hasOutputText = true,
+            hasOutputAudio = true
+        )
+    }
+
+    if (isStt) {
+        return NodeModelCapabilities(
+            hasInputText = true,
+            hasInputAudio = true,
+            hasOutputText = true,
+            hasOutputAudio = false
+        )
+    }
+
+    if (isTts) {
+        return NodeModelCapabilities(
+            hasInputText = true,
+            hasInputAudio = false,
+            hasOutputText = true,
+            hasOutputAudio = true
+        )
+    }
+
+    return NodeModelCapabilities(
+        hasInputText = true,
+        hasInputAudio = false,
+        hasOutputText = true,
+        hasOutputAudio = false
+    )
 }

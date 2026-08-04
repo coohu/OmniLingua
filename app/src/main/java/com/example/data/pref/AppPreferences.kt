@@ -44,15 +44,6 @@ class AppPreferences(context: Context) {
     var googleBaseUrl: String
         get() = prefs.getString(KEY_GOOGLE_URL, DEFAULT_GOOGLE_URL) ?: DEFAULT_GOOGLE_URL
         set(value) = prefs.edit { putString(KEY_GOOGLE_URL, value) }
-
-    var googleModel: String
-        get() = prefs.getString(KEY_GOOGLE_MODEL, "gemini-3.5-flash") ?: "gemini-3.5-flash"
-        set(value) = prefs.edit { putString(KEY_GOOGLE_MODEL, value) }
-
-    var googleFallbackModel: String
-        get() = prefs.getString(KEY_GOOGLE_FALLBACK_MODEL, "gemini-3.5-flash") ?: "gemini-3.5-flash"
-        set(value) = prefs.edit { putString(KEY_GOOGLE_FALLBACK_MODEL, value) }
-
     var openaiApiKey: String
         get() = prefs.getString(KEY_OPENAI_KEY, "") ?: ""
         set(value) = prefs.edit { putString(KEY_OPENAI_KEY, value) }
@@ -60,15 +51,6 @@ class AppPreferences(context: Context) {
     var openaiBaseUrl: String
         get() = prefs.getString(KEY_OPENAI_URL, DEFAULT_OPENAI_URL) ?: DEFAULT_OPENAI_URL
         set(value) = prefs.edit { putString(KEY_OPENAI_URL, value) }
-
-    var openaiModel: String
-        get() = prefs.getString(KEY_OPENAI_MODEL, "openai/gpt-oss-20b:free") ?: "openai/gpt-oss-20b:free"
-        set(value) = prefs.edit { putString(KEY_OPENAI_MODEL, value) }
-
-    var openaiFallbackModel: String
-        get() = prefs.getString(KEY_OPENAI_FALLBACK_MODEL, "openai/gpt-5.6-sol") ?: "openai/gpt-5.6-sol"
-        set(value) = prefs.edit { putString(KEY_OPENAI_FALLBACK_MODEL, value) }
-
     var currentProvider: String
         get() = prefs.getString(KEY_CURRENT_PROVIDER, "google") ?: "google"
         set(value) = prefs.edit { putString(KEY_CURRENT_PROVIDER, value) }
@@ -113,8 +95,9 @@ class AppPreferences(context: Context) {
                             provider = provider,
                             baseUrl = obj.optString("baseUrl", LlmNodeConfig.getDefaultBaseUrl(provider)),
                             apiKey = obj.optString("apiKey", ""),
-                            textModelId = obj.optString("textModelId", LlmNodeConfig.getDefaultTextModelId(provider)),
-                            audioModelId = obj.optString("audioModelId", LlmNodeConfig.getDefaultAudioModelId(provider))
+                            textModelId = obj.optString("textModelId", ""),
+                            audioModelId = obj.optString("audioModelId", ""),
+                            ttsModelId = obj.optString("ttsModelId", "")
                         )
                     )
                 }
@@ -131,16 +114,16 @@ class AppPreferences(context: Context) {
                 provider = "google",
                 baseUrl = googleBaseUrl.ifEmpty { LlmNodeConfig.getDefaultBaseUrl("google") },
                 apiKey = googleApiKey,
-                textModelId = googleModel.ifEmpty { LlmNodeConfig.getDefaultTextModelId("google") },
-                audioModelId = googleFallbackModel.ifEmpty { LlmNodeConfig.getDefaultAudioModelId("google") }
+                textModelId = "",
+                audioModelId = ""
             ),
             LlmNodeConfig(
                 id = "node_openai_default",
                 provider = "openai",
                 baseUrl = openaiBaseUrl.ifEmpty { LlmNodeConfig.getDefaultBaseUrl("openai") },
                 apiKey = openaiApiKey,
-                textModelId = openaiModel.ifEmpty { LlmNodeConfig.getDefaultTextModelId("openai") },
-                audioModelId = openaiFallbackModel.ifEmpty { LlmNodeConfig.getDefaultAudioModelId("openai") }
+                textModelId = "",
+                audioModelId = ""
             )
         )
         saveLlmNodes(defaultList)
@@ -157,6 +140,7 @@ class AppPreferences(context: Context) {
             obj.put("apiKey", node.apiKey)
             obj.put("textModelId", node.textModelId)
             obj.put("audioModelId", node.audioModelId)
+            obj.put("ttsModelId", node.ttsModelId)
             jsonArray.put(obj)
         }
         prefs.edit { putString(KEY_LLM_NODES_JSON, jsonArray.toString()) }
@@ -170,7 +154,8 @@ data class LlmNodeConfig(
     var baseUrl: String = "",
     var apiKey: String = "",
     var textModelId: String = "",
-    var audioModelId: String = ""
+    var audioModelId: String = "",
+    var ttsModelId: String = ""
 ) {
     companion object {
         fun getDefaultBaseUrl(provider: String): String {
@@ -179,26 +164,6 @@ data class LlmNodeConfig(
                 "openai" -> "https://api.openai.com/v1"
                 "anthropic" -> "https://api.anthropic.com"
                 "ollama" -> "http://10.0.2.2:11434/v1"
-                else -> ""
-            }
-        }
-
-        fun getDefaultTextModelId(provider: String): String {
-            return when (provider) {
-                "google" -> "gemini-3.6-flash"
-                "openai" -> "openai/gpt-5-nano"
-                "anthropic" -> "claude-sonnet-5"
-                "ollama" -> "gemma4:e4b"
-                else -> ""
-            }
-        }
-
-        fun getDefaultAudioModelId(provider: String): String {
-            return when (provider) {
-                "google" -> "gemini-3.5-flash"
-                "openai" -> "openai/gpt-5.4-nano"
-                "anthropic" -> "claude-haiku-4.5"
-                "ollama" -> "gemma4:e4b"
                 else -> ""
             }
         }

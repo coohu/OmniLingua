@@ -26,8 +26,10 @@ import com.example.data.service.DefaultRecognitionService
 import com.example.data.service.DefaultSynthesisService
 import com.example.data.service.RecognitionService
 import com.example.data.service.SynthesisService
+
 import com.example.data.service.ModelFetcherService
 import kotlinx.coroutines.flow.flowOf
+
 data class LlmResult(
     val replyText: String,
     val finalProvider: String,
@@ -48,6 +50,7 @@ class LanguageRepository(
     val recognitionService: RecognitionService = DefaultRecognitionService(prefs)
     val synthesisService: SynthesisService = DefaultSynthesisService(prefs)
     val modelFetcherService = ModelFetcherService()
+
     // Temporarily cached active configuration (in-memory only, resets on app restart)
     @Volatile
     private var activeConfigNodeId: String? = null
@@ -60,6 +63,7 @@ class LanguageRepository(
     fun getModelsForBaseUrl(baseUrl: String): Flow<List<ModelInfo>> {
         return modelInfoDao?.getModelsForBaseUrl(baseUrl) ?: flowOf(emptyList())
     }
+
     suspend fun fetchAndCacheModels(baseUrl: String, apiKey: String, provider: String): List<ModelInfo> = withContext(Dispatchers.IO) {
         if (baseUrl.isBlank()) return@withContext emptyList()
         val fetched = modelFetcherService.fetchModelsFromBaseUrl(baseUrl, apiKey, provider)
@@ -68,6 +72,7 @@ class LanguageRepository(
         }
         fetched
     }
+
     fun getMessagesForSession(sessionId: Long): Flow<List<Message>> = messageDao.getMessagesForSession(sessionId)
     fun getReportsForSession(sessionId: Long): Flow<List<CorrectionReport>> = reportDao.getReportsForSession(sessionId)
 
@@ -181,7 +186,7 @@ class LanguageRepository(
         // 2. Sequential scanning across configured nodes in order
         var lastErrorMsg = "No LLM nodes reachable"
         for ((index, node) in nodes.withIndex()) {
-            val effectiveModel = node.textModelId.ifEmpty { LlmNodeConfig.getDefaultTextModelId(node.provider) }
+            val effectiveModel = node.textModelId.ifBlank { if (node.provider == "google") "gemini-3.6-flash" else "gpt-4o" }
             Log.d("OmniLingua", "Sequential attempt node #${index + 1}: ${node.provider} with model $effectiveModel")
             try {
                 val result = executeCallForNode(node, session.systemPrompt, history, userMessage)
@@ -219,7 +224,7 @@ class LanguageRepository(
         history: List<Message>,
         newPrompt: String
     ): LlmResponseRaw {
-        val model = node.textModelId.ifEmpty { LlmNodeConfig.getDefaultTextModelId(node.provider) }
+        val model = node.textModelId.ifBlank { if (node.provider == "google") "gemini-3.6-flash" else "gpt-4o" }
         val baseUrl = node.baseUrl.ifEmpty { LlmNodeConfig.getDefaultBaseUrl(node.provider) }
         Log.d("executeCallForNode", node.toString())
         return when (node.provider) {
@@ -460,12 +465,12 @@ class LanguageRepository(
     fun parseResponse(rawText: String): ParsedLlmResponse {
         val parts = rawText.split("---")
         val cleanReply = parts[0].trim()
-        
+
         var translation: String? = null
         var phonetic: String? = null
         val corrections = mutableListOf<CorrectionItem>()
         val flashcards = mutableListOf<FlashcardItem>()
-        
+
         var commandLanguage: String? = null
         var commandDifficulty: String? = null
         var commandSaveTitle: String? = null
@@ -473,7 +478,7 @@ class LanguageRepository(
         if (parts.size > 1) {
             val metadataSection = parts.subList(1, parts.size).joinToString("---")
             val lines = metadataSection.lines()
-            
+
             lines.forEach { line ->
                 val trimmed = line.trim()
                 when {

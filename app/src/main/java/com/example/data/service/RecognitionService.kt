@@ -142,7 +142,17 @@ class DefaultRecognitionService(
         language: String,
         mimeType: String
     ): RecognitionResult = withContext(Dispatchers.IO) {
-        val model = node.audioModelId.ifBlank { LlmNodeConfig.getDefaultAudioModelId(node.provider) }
+        val model = node.audioModelId.ifBlank { node.textModelId }
+        if (model.isBlank()) {
+            Log.w(TAG, "Audio recognition failed: No valid model ID specified for provider ${node.provider}")
+            return@withContext RecognitionResult(
+                text = "",
+                provider = node.provider,
+                modelUsed = "",
+                isFallbackUsed = true,
+                error = "Model ID is missing or empty for provider: ${node.provider}"
+            )
+        }
         val baseUrl = node.baseUrl.ifBlank { LlmNodeConfig.getDefaultBaseUrl(node.provider) }
         val apiKey = if (node.provider == "google" && node.apiKey.isBlank()) {
             prefs.getEffectiveGoogleApiKey()

@@ -114,7 +114,15 @@ class DefaultSynthesisService(
         speed: Float,
         pitch: Float
     ): SynthesisResult = withContext(Dispatchers.IO) {
-        val model = node.audioModelId.ifBlank { LlmNodeConfig.getDefaultAudioModelId(node.provider) }
+        val model = node.ttsModelId
+        if (model.isBlank()) {
+            return@withContext SynthesisResult(
+                provider = node.provider,
+                modelUsed = model,
+                isFallbackUsed = true,
+                error = "Model ID is missing or empty for provider: ${node.provider}"
+            )
+        }
         val baseUrl = node.baseUrl.ifBlank { LlmNodeConfig.getDefaultBaseUrl(node.provider) }
         val apiKey = if (node.provider == "google" && node.apiKey.isBlank()) {
             prefs.getEffectiveGoogleApiKey()

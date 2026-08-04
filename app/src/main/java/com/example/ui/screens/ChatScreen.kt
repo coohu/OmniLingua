@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.db.Message
 import com.example.ui.speech.SpeechManager
+import com.example.ui.viewmodel.AppScreen
 import com.example.ui.viewmodel.MainViewModel
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
@@ -131,9 +132,11 @@ fun ChatScreen(viewModel: MainViewModel) {
         Column(modifier = Modifier.fillMaxSize()) {
             // --- Screen Header / Target Pill Bar ---
             Card(
+                onClick = { viewModel.navigateTo(AppScreen.SESSION_HISTORY) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(16.dp)
+                    .testTag("chat_pill_bar"),
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
                 shape = RoundedCornerShape(16.dp)
             ) {
@@ -144,29 +147,43 @@ fun ChatScreen(viewModel: MainViewModel) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column {
-                        Text(
-                            text = activeSession?.title ?: strings.chatLab,
-                            color = Color.White,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(top = 4.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF10B981)) // Emerald green dot
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "${activeSession?.targetLanguage ?: "English"} • ${activeSession?.difficultyLevel ?: "Beginner"}",
-                                color = Color(0xFF94A3B8),
-                                fontSize = 12.sp
-                            )
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = activeSession?.title ?: strings.chatLab,
+                                    color = Color.White,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = "Sessions",
+                                    tint = Color(0xFF94A3B8),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(top = 4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF10B981)) // Emerald green dot
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "${activeSession?.targetLanguage ?: "English"} • ${activeSession?.difficultyLevel ?: "Beginner"}",
+                                    color = Color(0xFF94A3B8),
+                                    fontSize = 12.sp
+                                )
+                            }
                         }
                     }
 
@@ -266,7 +283,7 @@ fun ChatScreen(viewModel: MainViewModel) {
                                     )
                                 }
 
-                                 // Interactive translation box (expandable /旁白模式)
+                                // Interactive translation box (expandable /旁白模式)
                                 AnimatedVisibility(
                                     visible = isExpanded || viewModel.preferences.showTranslationByDefault,
                                     enter = expandVertically() + fadeIn(),
@@ -362,7 +379,7 @@ fun ChatScreen(viewModel: MainViewModel) {
                                 colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
                                 shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomEnd = 16.dp)
                             ) {
-                                 Text(
+                                Text(
                                     text = viewModel.preferences.characterName +" "+ strings.thinking,
                                     color = Color(0xFF94A3B8),
                                     fontSize = 14.sp,
