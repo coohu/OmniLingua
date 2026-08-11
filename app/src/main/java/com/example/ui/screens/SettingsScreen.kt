@@ -54,12 +54,6 @@ fun SettingsScreen(viewModel: MainViewModel) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text(
-            text = strings.settingsTitle,
-            color = Color.White,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold
-        )
         Card(
             colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
             shape = RoundedCornerShape(16.dp),
@@ -82,25 +76,66 @@ fun SettingsScreen(viewModel: MainViewModel) {
                     lineHeight = 16.sp
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                val languages = listOf(
+                    "zh" to "中文",
+                    "en" to "English",
+                    "ja" to "日本語",
+                    "fr" to "Français",
+                    "es" to "Español",
+                    "de" to "Deutsch"
+                )
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val languages = listOf("en" to "English", "zh" to "中文")
-                    languages.forEach { (code, label) ->
-                        Button(
-                            onClick = {
-                                viewModel.setUiLanguage(code)
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (uiLanguage == code) Color(0xFF3B82F6) else Color(0xFF334155)
-                            ),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("lang_btn_$code")
+                    languages.chunked(3).forEach { rowLangs ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(text = label, color = Color.White, fontSize = 12.sp)
+                            rowLangs.forEach { (code, label) ->
+                                val isSelected = uiLanguage.equals(code, ignoreCase = true)
+                                Surface(
+                                    onClick = {
+                                        viewModel.setUiLanguage(code)
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isSelected) Color(0xFF2563EB) else Color(0xFF0F172A),
+                                    border = BorderStroke(
+                                        width = 1.dp,
+                                        color = if (isSelected) Color(0xFF60A5FA) else Color(0xFF334155)
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("lang_btn_$code")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 4.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(3.dp))
+                                        }
+                                        Text(
+                                            text = label,
+                                            color = if (isSelected) Color.White else Color(0xFFCBD5E1),
+                                            fontSize = 12.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

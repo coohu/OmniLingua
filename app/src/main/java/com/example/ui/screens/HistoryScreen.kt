@@ -43,7 +43,7 @@ fun HistoryScreen(viewModel: MainViewModel) {
     var selectedLanguage by remember { mutableStateOf("English") }
     var selectedDifficulty by remember { mutableStateOf("Beginner") }
 
-    val languages = listOf("English", "Japanese", "French", "Spanish")
+    val languages = listOf("English", "Japanese", "French", "Spanish","Deutsch")
     val difficulties = listOf("Beginner", "Intermediate", "Advanced")
 
     Box(
@@ -100,9 +100,7 @@ fun HistoryScreen(viewModel: MainViewModel) {
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -120,9 +118,7 @@ fun HistoryScreen(viewModel: MainViewModel) {
             } else {
                 // --- Session Customization Form ---
                 Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
                     shape = RoundedCornerShape(16.dp)
                 ) {
@@ -151,9 +147,7 @@ fun HistoryScreen(viewModel: MainViewModel) {
                                 focusedLabelColor = Color(0xFF3B82F6),
                                 unfocusedLabelColor = Color(0xFF94A3B8)
                             ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("session_name_input")
+                            modifier = Modifier.fillMaxWidth().testTag("session_name_input")
                         )
 
                         // Target Language Selector

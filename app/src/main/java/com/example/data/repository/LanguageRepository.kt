@@ -262,29 +262,37 @@ class LanguageRepository(
             return LlmResponseRaw("Missing API Key", true, "Google API Key is not set in settings or secrets panel.")
         }
 
-        val url = if (baseUrl.endsWith("/")) "${baseUrl}models/$model:generateContent?key=$apiKey" else "$baseUrl/models/$model:generateContent?key=$apiKey"
-        val contents = mutableListOf<GeminiContent>()
-        history.forEach { msg ->
-            val roleName = if (msg.role == "user") "user" else "model"
-            contents.add(GeminiContent(role = roleName, parts = listOf(GeminiPart(text = msg.text))))
-        }
-        contents.add(GeminiContent(role = "user", parts = listOf(GeminiPart(text = newPrompt))))
-        val request = GeminiRequest(
-            contents = contents,
-            systemInstruction = GeminiContent(parts = listOf(GeminiPart(text = systemInstruction))),
-            generationConfig = GeminiGenerationConfig(temperature = 0.7f)
-        )
-
-        val response = ApiClient.universalService.generateGeminiContent(url, request)
-        if (response.isSuccessful) {
-            val body = response.body()
-            val text = body?.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
-            if (text != null) {
-                return LlmResponseRaw(text, false)
+        return try {
+            val url = if (baseUrl.endsWith("/")) "${baseUrl}models/$model:generateContent?key=$apiKey" else "$baseUrl/models/$model:generateContent?key=$apiKey"
+            val contents = mutableListOf<GeminiContent>()
+            history.forEach { msg ->
+                val roleName = if (msg.role == "user") "user" else "model"
+                contents.add(GeminiContent(role = roleName, parts = listOf(GeminiPart(text = msg.text))))
             }
+            contents.add(GeminiContent(role = "user", parts = listOf(GeminiPart(text = newPrompt))))
+            val request = GeminiRequest(
+                contents = contents,
+                systemInstruction = GeminiContent(parts = listOf(GeminiPart(text = systemInstruction))),
+                generationConfig = GeminiGenerationConfig(temperature = 0.7f)
+            )
+
+            val response = ApiClient.universalService.generateGeminiContent(url, request)
+            if (response.isSuccessful) {
+                val body = response.body()
+                val text = body?.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
+                if (text != null) {
+                    return LlmResponseRaw(text, false)
+                }
+            }
+            val code = response.code()
+            val errorBody = response.errorBody()?.string() ?: ""
+            val errorString = "HTTP $code: ${response.message()} $errorBody".trim()
+            LlmResponseRaw("Error: $errorString", true, errorString)
+        } catch (e: Exception) {
+            Log.e("callGoogleGemini", "Exception: ${e.stackTraceToString()}")
+            val msg = e.message ?: e.toString()
+            LlmResponseRaw("Error: $msg", true, msg)
         }
-        val errorString = response.errorBody()?.string() ?: "Unknown API error"
-        return LlmResponseRaw("Error: $errorString", true, errorString)
     }
 
     private suspend fun callOpenAi(
@@ -295,6 +303,9 @@ class LanguageRepository(
         baseUrl: String,
         apiKey: String
     ): LlmResponseRaw {
+        if (apiKey.isBlank()) {
+            return LlmResponseRaw("Missing API Key", true, "OpenAI API Key is not set in settings.")
+        }
         return try {
             val cleanUrl = baseUrl.trim().trimEnd('/')
             val targetHost = when {
@@ -335,9 +346,11 @@ class LanguageRepository(
             }
         } catch (e: Exception) {
             Log.e("callOpenAi", "SDK Exception: ${e.stackTraceToString()}")
-            LlmResponseRaw("Error: ${e.localizedMessage ?: e.message}", true, e.stackTraceToString())
+            val msg = e.message ?: e.toString()
+            LlmResponseRaw("Error: $msg", true, msg)
         }
     }
+
     private suspend fun callAnthropic(
         model: String,
         systemInstruction: String,
@@ -400,7 +413,9 @@ class LanguageRepository(
                 LlmResponseRaw("Error: Empty response from Anthropic API", true, "No content returned")
             }
         } catch (e: Exception) {
-            LlmResponseRaw("Error: ${e.localizedMessage ?: e.message}", true, e.stackTraceToString())
+            Log.e("callAnthropic", "Exception: ${e.stackTraceToString()}")
+            val msg = e.message ?: e.toString()
+            LlmResponseRaw("Error: $msg", true, msg)
         }
     }
 
@@ -412,40 +427,48 @@ class LanguageRepository(
         baseUrl: String,
         apiKey: String
     ): LlmResponseRaw {
-        val authHeader = if (apiKey.isNotEmpty()) "Bearer $apiKey" else null
-        var cleanUrl = baseUrl.trimEnd('/')
-        // If the base URL ends with /v1, strip it for native /api/chat
-        if (cleanUrl.endsWith("/v1")) {
-            cleanUrl = cleanUrl.removeSuffix("/v1").trimEnd('/')
-        }
-
-        val url = when {
-            cleanUrl.endsWith("/api/chat") -> cleanUrl
-            cleanUrl.endsWith("/api") -> "$cleanUrl/chat"
-            else -> "$cleanUrl/api/chat"
-        }
-        val messages = mutableListOf<OpenAiMessage>()
-        messages.add(OpenAiMessage("system", systemInstruction))
-        history.forEach { msg ->
-            val roleName = if (msg.role == "user") "user" else "assistant"
-            messages.add(OpenAiMessage(roleName, msg.text))
-        }
-        messages.add(OpenAiMessage("user", newPrompt))
-        val request = OllamaRequest(
-            model = model,
-            messages = messages,
-            stream = false
-        )
-        val response = ApiClient.universalService.generateOllamaContent(url, authHeader, request)
-        if (response.isSuccessful) {
-            val body = response.body()
-            val text = body?.message?.content
-            if (text != null) {
-                return LlmResponseRaw(text, false)
+        return try {
+            val authHeader = if (apiKey.isNotEmpty()) "Bearer $apiKey" else null
+            var cleanUrl = baseUrl.trimEnd('/')
+            // If the base URL ends with /v1, strip it for native /api/chat
+            if (cleanUrl.endsWith("/v1")) {
+                cleanUrl = cleanUrl.removeSuffix("/v1").trimEnd('/')
             }
+
+            val url = when {
+                cleanUrl.endsWith("/api/chat") -> cleanUrl
+                cleanUrl.endsWith("/api") -> "$cleanUrl/chat"
+                else -> "$cleanUrl/api/chat"
+            }
+            val messages = mutableListOf<OpenAiMessage>()
+            messages.add(OpenAiMessage("system", systemInstruction))
+            history.forEach { msg ->
+                val roleName = if (msg.role == "user") "user" else "assistant"
+                messages.add(OpenAiMessage(roleName, msg.text))
+            }
+            messages.add(OpenAiMessage("user", newPrompt))
+            val request = OllamaRequest(
+                model = model,
+                messages = messages,
+                stream = false
+            )
+            val response = ApiClient.universalService.generateOllamaContent(url, authHeader, request)
+            if (response.isSuccessful) {
+                val body = response.body()
+                val text = body?.message?.content
+                if (text != null) {
+                    return LlmResponseRaw(text, false)
+                }
+            }
+            val code = response.code()
+            val errorBody = response.errorBody()?.string() ?: ""
+            val errorString = "HTTP $code: ${response.message()} $errorBody".trim()
+            LlmResponseRaw("Error: $errorString", true, errorString)
+        } catch (e: Exception) {
+            Log.e("callOllama", "Exception: ${e.stackTraceToString()}")
+            val msg = e.message ?: e.toString()
+            LlmResponseRaw("Error: $msg", true, msg)
         }
-        val errorString = response.errorBody()?.string() ?: "Unknown Ollama API error"
-        return LlmResponseRaw("Error: $errorString", true, errorString)
     }
 
     data class ParsedLlmResponse(
@@ -602,4 +625,3 @@ class LanguageRepository(
         }
     }
 }
-

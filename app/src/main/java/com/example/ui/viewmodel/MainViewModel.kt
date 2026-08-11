@@ -146,86 +146,149 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun mapRawErrorToFriendlyMessage(rawError: String, uiLang: String): String {
-        val isZh = uiLang.equals("zh", ignoreCase = true)
+        val lang = uiLang.lowercase()
         val errorLower = rawError.lowercase()
 
         return when {
             // Missing API Key cases
-            errorLower.contains("missing api key") || 
-            errorLower.contains("not set") || 
-            errorLower.contains("is not set") || 
-            errorLower.contains("blank") -> {
-                if (isZh) {
-                    "未检测到 API 密钥。请在“设置”中配置您的密钥，或在 AI Studio 的 Secrets 面板中添加。"
-                } else {
-                    "API Key is missing. Please configure your key in Settings or add it in the AI Studio Secrets panel."
+            errorLower.contains("missing api key") ||
+                    errorLower.contains("not set") ||
+                    errorLower.contains("is not set") ||
+                    errorLower.contains("blank") -> {
+                when (lang) {
+                    "zh" -> "未检测到 API Key。请前往“设置”页面配置 API Key，或在 AI Studio 的 Secrets 面板中添加。"
+                    "ja" -> "APIキーが設定されていません。設定画面でAPIキーを入力してください。"
+                    "fr" -> "Clé API manquante. Veuillez configurer votre clé API dans les Paramètres."
+                    "es" -> "Falta la clave API. Configure su clave API en la página de Ajustes."
+                    "de" -> "API-Schlüssel fehlt. Bitte konfigurieren Sie Ihren API-Schlüssel in den Einstellungen."
+                    else -> "API Key is missing. Please configure your API Key in the Settings page or Secrets panel."
                 }
             }
 
-            // Rate Limit cases
-            errorLower.contains("rate_limit") || 
-            errorLower.contains("429") || 
-            errorLower.contains("quota") || 
-            errorLower.contains("limit exceeded") -> {
-                if (isZh) {
-                    "服务请求过于频繁或超出配额配额（HTTP 429）。请稍后再试，或尝试切换至备用大模型节点。"
-                } else {
-                    "API quota or rate limit exceeded (HTTP 429). Please try again in a moment, or switch to a fallback node."
+            // Quota / Billing / Insufficient funds / Out of credits (费用不足 / 提醒充值)
+            errorLower.contains("insufficient_quota") ||
+                    errorLower.contains("insufficient funds") ||
+                    errorLower.contains("insufficient_funds") ||
+                    errorLower.contains("credit_balance_too_low") ||
+                    errorLower.contains("exceeded your current quota") ||
+                    errorLower.contains("quota_exceeded") ||
+                    errorLower.contains("out of credits") ||
+                    errorLower.contains("billing") ||
+                    errorLower.contains("402") ||
+                    errorLower.contains("payment_required") ||
+                    errorLower.contains("account_deactivated") ||
+                    errorLower.contains("resource_exhausted") -> {
+                when (lang) {
+                    "zh" -> "账户余额不足或配额已耗尽（费用不足/超额）。请前往对应 AI 服务商平台进行充值，或在“设置”页面切换至其他可用大模型节点。"
+                    "ja" -> "アカウントの残高またはクォータが不足しています（費用不足）。サービスプロバイダーでチャージするか、設定で別のノードに切り替えてください。"
+                    "fr" -> "Solde ou quota insuffisant. Veuillez recharger votre compte sur la plateforme du fournisseur ou changer de nœud dans les Paramètres."
+                    "es" -> "Saldo o cuota insuficiente. Por favor recargue su cuenta en la plataforma del proveedor o cambie de nodo en Ajustes."
+                    "de" -> "Guthaben oder Quote unzureichend. Bitte laden Sie Ihr Konto beim Anbieter auf oder wechseln Sie den Knoten in den Einstellungen."
+                    else -> "Account balance or API quota exhausted. Please top up your account on the provider platform, or switch to another model node in Settings."
                 }
             }
 
-            // Auth / Invalid key cases
-            errorLower.contains("401") || 
-            errorLower.contains("unauthorized") || 
-            errorLower.contains("auth") || 
-            errorLower.contains("invalid_api_key") || 
-            errorLower.contains("invalid key") || 
-            errorLower.contains("key is invalid") ||
-            errorLower.contains("api key is invalid") -> {
-                if (isZh) {
-                    "API 验证失败（HTTP 401）。请在“设置”中检查您填写的 API 密钥是否正确。"
-                } else {
-                    "API authentication failed (HTTP 401). Please verify that your configured API key is correct in Settings."
+            // Auth / Invalid key / 401
+            errorLower.contains("401") ||
+                    errorLower.contains("unauthorized") ||
+                    errorLower.contains("auth") ||
+                    errorLower.contains("invalid_api_key") ||
+                    errorLower.contains("invalid key") ||
+                    errorLower.contains("key is invalid") ||
+                    errorLower.contains("incorrect api key") ||
+                    errorLower.contains("api key is invalid") -> {
+                when (lang) {
+                    "zh" -> "API 身份验证失败（HTTP 401）。请前往“设置”页面检查并修改对应的 API Key 或 API 接入点是否正确。"
+                    "ja" -> "API認証に失敗しました（HTTP 401）。設定画面でAPIキーおよびAPIエンドポイントを確認・修正してください。"
+                    "fr" -> "Échec de l'authentification API (HTTP 401). Veuillez vérifier et corriger votre clé API ou votre URL dans les Paramètres."
+                    "es" -> "Error de autenticación API (HTTP 401). Por favor verifique y corrija su clave API o URL en la página de Ajustes."
+                    "de" -> "API-Authentifizierung fehlgeschlagen (HTTP 401). Bitte überprüfen und korrigieren Sie Ihren API-Schlüssel in den Einstellungen."
+                    else -> "API authentication failed (HTTP 401). Please check and update your API Key or endpoint in the Settings page."
                 }
             }
 
-            // Connection/Timeout cases
-            errorLower.contains("timeout") || 
-            errorLower.contains("connect") || 
-            errorLower.contains("host") || 
-            errorLower.contains("resolv") || 
-            errorLower.contains("socket") || 
-            errorLower.contains("connection error") ||
-            errorLower.contains("network connection timeout") -> {
-                if (isZh) {
-                    "网络连接超时或解析失败。请确保设备可以正常访问网络，或检查您配置的基础 URL 是否正确。"
-                } else {
-                    "Network connection timeout or resolution failed. Please ensure your device has internet access, or verify your base URL."
+            // 404 Not Found / Model or Base URL Error
+            errorLower.contains("404") ||
+                    errorLower.contains("not found") ||
+                    errorLower.contains("model_not_found") ||
+                    errorLower.contains("does not exist") ||
+                    errorLower.contains("unknown model") ||
+                    errorLower.contains("no such model") -> {
+                when (lang) {
+                    "zh" -> "未找到请求的 API 端点或模型（HTTP 404）。请前往“设置”页面检查并修改 Base URL 或 Model ID（模型 ID）。"
+                    "ja" -> "リクエストされたAPIエンドポイントまたはモデルが見つかりません（HTTP 404）。設定画面でBase URLおよびモデルIDを確認・修正してください。"
+                    "fr" -> "Ressource ou modèle non trouvé (HTTP 404). Veuillez vérifier le Base URL et l'ID du Modèle dans les Paramètres."
+                    "es" -> "Modelo o endpoint no encontrado (HTTP 404). Por favor verifique la URL Base o el ID del Modelo en la página de Ajustes."
+                    "de" -> "Ressource oder Modell nicht gefunden (HTTP 404). Bitte überprüfen Sie die Basis-URL und die Modell-ID in den Einstellungen."
+                    else -> "Requested resource or model was not found (HTTP 404). Please check and modify your Base URL or Model ID in the Settings page."
                 }
             }
 
-            // Generic HTTP Bad Request / API errors
+            // Rate Limit cases / 429
+            errorLower.contains("rate_limit") ||
+                    errorLower.contains("429") ||
+                    errorLower.contains("too many requests") ||
+                    errorLower.contains("limit exceeded") -> {
+                when (lang) {
+                    "zh" -> "请求过于频繁或超出速率限制（HTTP 429）。请稍后再试，或前往“设置”页面切换至备用大模型节点。"
+                    "ja" -> "リクエストが多すぎるか制限を超過しました（HTTP 429）。少し待ってから再試行するか、設定で別のノードに切り替えてください。"
+                    "fr" -> "Trop de requêtes ou limite de vitesse dépassée (HTTP 429). Veuillez patienter ou changer de nœud dans les Paramètres."
+                    "es" -> "Demasiadas solicitudes o límite alcanzado (HTTP 429). Espere un momento o cambie de nodo en Ajustes."
+                    "de" -> "Zu viele Anfragen oder Ratenlimit überschritten (HTTP 429). Bitte warten Sie oder wechseln Sie den Knoten in den Einstellungen."
+                    else -> "Rate limit exceeded or too many requests (HTTP 429). Please wait a moment before retrying, or switch to a fallback node in Settings."
+                }
+            }
+
+            // Connection / Timeout cases
+            errorLower.contains("timeout") ||
+                    errorLower.contains("connect") ||
+                    errorLower.contains("host") ||
+                    errorLower.contains("resolv") ||
+                    errorLower.contains("socket") ||
+                    errorLower.contains("connection error") ||
+                    errorLower.contains("network connection timeout") -> {
+                when (lang) {
+                    "zh" -> "网络连接超时或解析失败。请确保设备网络连接正常，或前往“设置”页面核对 Base URL。"
+                    "ja" -> "ネットワーク接続タイムアウトまたはエラーが発生しました。接続およびBase URLを確認してください。"
+                    "fr" -> "Délai de connexion réseau dépassé. Veuillez vérifier votre connexion Internet ou l'URL de base dans les Paramètres."
+                    "es" -> "Tiempo de conexión agotado. Por favor verifique su conexión a Internet o la URL Base en Ajustes."
+                    "de" -> "Zeitüberschreitung der Netzwerkverbindung. Bitte überprüfen Sie Ihre Internetverbindung oder die Basis-URL in den Einstellungen."
+                    else -> "Network connection timeout or failed. Please check your internet connection or verify the Base URL in Settings."
+                }
+            }
+
+            // Generic HTTP Bad Request / 400
             errorLower.contains("400") || errorLower.contains("bad request") -> {
-                if (isZh) {
-                    "请求格式有误（HTTP 400）。可能是当前模型不支持当前参数，请尝试在“设置”中更换模型。"
-                } else {
-                    "Bad Request (HTTP 400). The selected model may not support current request parameters, please try another model."
+                when (lang) {
+                    "zh" -> "请求格式或参数错误（HTTP 400）。当前模型可能不支持该参数，请尝试前往“设置”页面更换模型或修改配置。"
+                    "ja" -> "無効なリクエストです（HTTP 400）。選択したモデルがパラメータをサポートしていない可能性があります。設定でモデルを変更してください。"
+                    "fr" -> "Format de requête invalide (HTTP 400). Le modèle sélectionné peut ne pas prendre en charge ces paramètres."
+                    "es" -> "Petición incorrecta (HTTP 400). Es posible que el modelo seleccionado no admita estos parámetros."
+                    "de" -> "Ungültige Anfrage (HTTP 400). Das ausgewählte Modell unterstützt diese Parameter möglicherweise nicht."
+                    else -> "Bad Request (HTTP 400). The selected model may not support current request parameters, please check settings or try another model."
                 }
             }
 
+            // 500 / 502 / 503 / 504 Server Error
             errorLower.contains("500") || errorLower.contains("502") || errorLower.contains("503") || errorLower.contains("504") || errorLower.contains("server error") -> {
-                if (isZh) {
-                    "远程服务器内部错误（HTTP 5xx）。服务商暂时不可用，请稍候再试或切换至其他备用节点。"
-                } else {
-                    "Remote server internal error (HTTP 5xx). The provider is temporarily unavailable, please try again later or switch to a fallback node."
+                when (lang) {
+                    "zh" -> "远程 AI 服务商服务器内部错误（HTTP 5xx）。服务商暂时不可用，请稍后再试或在“设置”中切换至备用节点。"
+                    "ja" -> "サーバー内部エラーが発生しました（HTTP 5xx）。プロバイダーが一時的に利用できません。時間をおいて試すか別ノードに切り替えてください。"
+                    "fr" -> "Erreur interne du serveur distant (HTTP 5xx). Le service est temporairement indisponible."
+                    "es" -> "Error interno del servidor remoto (HTTP 5xx). El servicio no está disponible temporalmente."
+                    "de" -> "Interner Serverfehler des Anbieters (HTTP 5xx). Der Dienst ist vorübergehend nicht verfügbar."
+                    else -> "Remote server internal error (HTTP 5xx). The provider is temporarily unavailable, please try again later or switch to a fallback node in Settings."
                 }
             }
 
             else -> {
-                if (isZh) {
-                    "大模型节点服务暂时不可用，请检查设置。错误简述: $rawError"
-                } else {
-                    "LLM Node is temporarily unavailable, please verify settings. Error detail: $rawError"
+                when (lang) {
+                    "zh" -> "大模型节点调用失败，请检查“设置”页面配置。错误详情: $rawError"
+                    "ja" -> "LLMノードの呼び出しに失敗しました。設定を確認してください。詳細: $rawError"
+                    "fr" -> "Échec de l'appel au nœud LLM. Veuillez vérifier les paramètres. Détail : $rawError"
+                    "es" -> "Error al llamar al nodo LLM. Verifique los ajustes. Detalle: $rawError"
+                    "de" -> "Aufruf des LLM-Knotens fehlgeschlagen. Bitte Einstellungen prüfen. Details: $rawError"
+                    else -> "LLM Node call failed, please check Settings. Detail: $rawError"
                 }
             }
         }
@@ -234,7 +297,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setActiveSession(sessionId: Long) {
         _activeSessionId.value = sessionId
         _expandedMessageIds.value = emptySet()
-        
+
         viewModelScope.launch {
             // Find active session
             val session = database.sessionDao().getSessionById(sessionId)
