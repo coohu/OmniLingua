@@ -222,13 +222,20 @@ fun ChatScreen(viewModel: MainViewModel) {
                         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
                     ) {
                         if (!isUser) {
-                            // Avatar for AI
+                            // Avatar for AI (Click to replay speech)
                             Box(
                                 modifier = Modifier
                                     .size(36.dp)
                                     .clip(CircleShape)
                                     .background(Color(0xFF3B82F6))
-                                    .align(Alignment.Top),
+                                    .clickable {
+                                        viewModel.speakTts(
+                                            message.text,
+                                            activeSession?.targetLanguage ?: "English"
+                                        )
+                                    }
+                                    .align(Alignment.Top)
+                                    .testTag("avatar_ai_${message.id}"),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -283,7 +290,7 @@ fun ChatScreen(viewModel: MainViewModel) {
                                     )
                                 }
 
-                                // Interactive translation box (expandable /旁白模式)
+                                 // Interactive translation box (expandable /旁白模式)
                                 AnimatedVisibility(
                                     visible = isExpanded || viewModel.preferences.showTranslationByDefault,
                                     enter = expandVertically() + fadeIn(),
@@ -335,18 +342,25 @@ fun ChatScreen(viewModel: MainViewModel) {
 
                         if (isUser) {
                             Spacer(modifier = Modifier.width(8.dp))
-                            // User Avatar
+                            // User Avatar (Click to replay speech)
                             Box(
                                 modifier = Modifier
                                     .size(36.dp)
                                     .clip(CircleShape)
                                     .background(Color(0xFF10B981))
-                                    .align(Alignment.Top),
+                                    .clickable {
+                                        viewModel.speakTts(
+                                            message.text,
+                                            activeSession?.targetLanguage ?: "English"
+                                        )
+                                    }
+                                    .align(Alignment.Top)
+                                    .testTag("avatar_user_${message.id}"),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Person,
-                                    contentDescription = "User",
+                                    contentDescription = "User Avatar",
                                     tint = Color.White,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -379,7 +393,7 @@ fun ChatScreen(viewModel: MainViewModel) {
                                 colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
                                 shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomEnd = 16.dp)
                             ) {
-                                Text(
+                                 Text(
                                     text = viewModel.preferences.characterName +" "+ strings.thinking,
                                     color = Color(0xFF94A3B8),
                                     fontSize = 14.sp,

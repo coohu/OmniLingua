@@ -10,6 +10,7 @@ import com.example.data.repository.LanguageRepository
 import com.example.data.repository.LlmResult
 import com.example.ui.speech.SpeechManager
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 enum class AppScreen {
@@ -152,9 +153,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return when {
             // Missing API Key cases
             errorLower.contains("missing api key") ||
-                    errorLower.contains("not set") ||
-                    errorLower.contains("is not set") ||
-                    errorLower.contains("blank") -> {
+            errorLower.contains("not set") ||
+            errorLower.contains("is not set") ||
+            errorLower.contains("blank") -> {
                 when (lang) {
                     "zh" -> "未检测到 API Key。请前往“设置”页面配置 API Key，或在 AI Studio 的 Secrets 面板中添加。"
                     "ja" -> "APIキーが設定されていません。設定画面でAPIキーを入力してください。"
@@ -167,17 +168,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             // Quota / Billing / Insufficient funds / Out of credits (费用不足 / 提醒充值)
             errorLower.contains("insufficient_quota") ||
-                    errorLower.contains("insufficient funds") ||
-                    errorLower.contains("insufficient_funds") ||
-                    errorLower.contains("credit_balance_too_low") ||
-                    errorLower.contains("exceeded your current quota") ||
-                    errorLower.contains("quota_exceeded") ||
-                    errorLower.contains("out of credits") ||
-                    errorLower.contains("billing") ||
-                    errorLower.contains("402") ||
-                    errorLower.contains("payment_required") ||
-                    errorLower.contains("account_deactivated") ||
-                    errorLower.contains("resource_exhausted") -> {
+            errorLower.contains("insufficient funds") ||
+            errorLower.contains("insufficient_funds") ||
+            errorLower.contains("credit_balance_too_low") ||
+            errorLower.contains("exceeded your current quota") ||
+            errorLower.contains("quota_exceeded") ||
+            errorLower.contains("out of credits") ||
+            errorLower.contains("billing") ||
+            errorLower.contains("402") ||
+            errorLower.contains("payment_required") ||
+            errorLower.contains("account_deactivated") ||
+            errorLower.contains("resource_exhausted") -> {
                 when (lang) {
                     "zh" -> "账户余额不足或配额已耗尽（费用不足/超额）。请前往对应 AI 服务商平台进行充值，或在“设置”页面切换至其他可用大模型节点。"
                     "ja" -> "アカウントの残高またはクォータが不足しています（費用不足）。サービスプロバイダーでチャージするか、設定で別のノードに切り替えてください。"
@@ -190,13 +191,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             // Auth / Invalid key / 401
             errorLower.contains("401") ||
-                    errorLower.contains("unauthorized") ||
-                    errorLower.contains("auth") ||
-                    errorLower.contains("invalid_api_key") ||
-                    errorLower.contains("invalid key") ||
-                    errorLower.contains("key is invalid") ||
-                    errorLower.contains("incorrect api key") ||
-                    errorLower.contains("api key is invalid") -> {
+            errorLower.contains("unauthorized") ||
+            errorLower.contains("auth") ||
+            errorLower.contains("invalid_api_key") ||
+            errorLower.contains("invalid key") ||
+            errorLower.contains("key is invalid") ||
+            errorLower.contains("incorrect api key") ||
+            errorLower.contains("api key is invalid") -> {
                 when (lang) {
                     "zh" -> "API 身份验证失败（HTTP 401）。请前往“设置”页面检查并修改对应的 API Key 或 API 接入点是否正确。"
                     "ja" -> "API認証に失敗しました（HTTP 401）。設定画面でAPIキーおよびAPIエンドポイントを確認・修正してください。"
@@ -209,11 +210,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             // 404 Not Found / Model or Base URL Error
             errorLower.contains("404") ||
-                    errorLower.contains("not found") ||
-                    errorLower.contains("model_not_found") ||
-                    errorLower.contains("does not exist") ||
-                    errorLower.contains("unknown model") ||
-                    errorLower.contains("no such model") -> {
+            errorLower.contains("not found") ||
+            errorLower.contains("model_not_found") ||
+            errorLower.contains("does not exist") ||
+            errorLower.contains("unknown model") ||
+            errorLower.contains("no such model") -> {
                 when (lang) {
                     "zh" -> "未找到请求的 API 端点或模型（HTTP 404）。请前往“设置”页面检查并修改 Base URL 或 Model ID（模型 ID）。"
                     "ja" -> "リクエストされたAPIエンドポイントまたはモデルが見つかりません（HTTP 404）。設定画面でBase URLおよびモデルIDを確認・修正してください。"
@@ -226,9 +227,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             // Rate Limit cases / 429
             errorLower.contains("rate_limit") ||
-                    errorLower.contains("429") ||
-                    errorLower.contains("too many requests") ||
-                    errorLower.contains("limit exceeded") -> {
+            errorLower.contains("429") ||
+            errorLower.contains("too many requests") ||
+            errorLower.contains("limit exceeded") -> {
                 when (lang) {
                     "zh" -> "请求过于频繁或超出速率限制（HTTP 429）。请稍后再试，或前往“设置”页面切换至备用大模型节点。"
                     "ja" -> "リクエストが多すぎるか制限を超過しました（HTTP 429）。少し待ってから再試行するか、設定で別のノードに切り替えてください。"
@@ -241,12 +242,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             // Connection / Timeout cases
             errorLower.contains("timeout") ||
-                    errorLower.contains("connect") ||
-                    errorLower.contains("host") ||
-                    errorLower.contains("resolv") ||
-                    errorLower.contains("socket") ||
-                    errorLower.contains("connection error") ||
-                    errorLower.contains("network connection timeout") -> {
+            errorLower.contains("connect") ||
+            errorLower.contains("host") ||
+            errorLower.contains("resolv") ||
+            errorLower.contains("socket") ||
+            errorLower.contains("connection error") ||
+            errorLower.contains("network connection timeout") -> {
                 when (lang) {
                     "zh" -> "网络连接超时或解析失败。请确保设备网络连接正常，或前往“设置”页面核对 Base URL。"
                     "ja" -> "ネットワーク接続タイムアウトまたはエラーが発生しました。接続およびBase URLを確認してください。"
@@ -294,11 +295,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private var activeSessionMessagesJob: Job? = null
+    private var activeSessionReportsJob: Job? = null
+
     fun setActiveSession(sessionId: Long) {
         _activeSessionId.value = sessionId
         _expandedMessageIds.value = emptySet()
+        
+        activeSessionMessagesJob?.cancel()
+        activeSessionReportsJob?.cancel()
 
-        viewModelScope.launch {
+        activeSessionMessagesJob = viewModelScope.launch {
             // Find active session
             val session = database.sessionDao().getSessionById(sessionId)
             _activeSession.value = session
@@ -311,7 +318,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        viewModelScope.launch {
+        activeSessionReportsJob = viewModelScope.launch {
             // Load session report cards
             repository.getReportsForSession(sessionId).collect { repList ->
                 _sessionReports.value = repList
@@ -331,6 +338,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.deleteSession(sessionId)
             if (_activeSessionId.value == sessionId) {
+                activeSessionMessagesJob?.cancel()
+                activeSessionReportsJob?.cancel()
+                activeSessionMessagesJob = null
+                activeSessionReportsJob = null
                 _activeSessionId.value = null
                 _activeSession.value = null
                 _messages.value = emptyList()
@@ -382,8 +393,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val parsed = repository.parseResponse(result.replyText)
 
             // 5. Check and run CUI controls on the fly!
-            var actualLanguage = _activeSession.value?.targetLanguage ?: "English"
-            var actualDifficulty = _activeSession.value?.difficultyLevel ?: "Beginner"
+            val currentSession = database.sessionDao().getSessionById(sessionId)
+            var actualLanguage = currentSession?.targetLanguage ?: _activeSession.value?.targetLanguage ?: "English"
+            var actualDifficulty = currentSession?.difficultyLevel ?: _activeSession.value?.difficultyLevel ?: "Beginner"
             var cuiAnnounced = false
             var announcementParts = mutableListOf<String>()
             val targetCmdLang = parsed.commandLanguage ?: detectLanguageFromUserIntent(userText)
@@ -410,9 +422,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 announcementParts.add("💾 Session saved as '${parsed.commandSaveTitle}'")
                 cuiAnnounced = true
                 // Update session title in Room
-                _activeSession.value?.let { session ->
+                database.sessionDao().getSessionById(sessionId)?.let { session ->
                     val updated = session.copy(title = parsed.commandSaveTitle)
                     database.sessionDao().insertSession(updated)
+                    if (_activeSessionId.value == sessionId) {
+                        _activeSession.value = updated
+                    }
                 }
             }
 
@@ -422,7 +437,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 repository.updateSessionPrompt(sessionId, actualLanguage, actualDifficulty)
                 _cuiAnnouncement.value = announcementParts.joinToString("\n")
                 // Re-sync session state
-                _activeSession.value = database.sessionDao().getSessionById(sessionId)
+                val reSynced = database.sessionDao().getSessionById(sessionId)
+                if (_activeSessionId.value == sessionId) {
+                    _activeSession.value = reSynced
+                }
             }
 
             // 6. Save final assistant response, generated flashcards, and grammar errors to Room
